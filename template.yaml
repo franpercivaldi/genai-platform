@@ -1,0 +1,133 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  genai-platform: plataforma de agentes gobernada sobre Amazon Bedrock
+  (gateway de modelos, registro de prompts, agentes con guardrails y HITL).
+
+Parameters:
+  Env:
+    Type: String
+    AllowedValues: [dev, prod]
+    Default: dev
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    MemorySize: 512
+    Timeout: 30
+    Tracing: Active
+    LoggingConfig:
+      LogFormat: JSON
+    Environment:
+      Variables:
+        ENV: !Ref Env
+        POWERTOOLS_SERVICE_NAME: genai-platform
+        POWERTOOLS_METRICS_NAMESPACE: GenAIPlatform
+        PROMPTS_TABLE: !Ref PromptsTable
+        USAGE_TABLE: !Ref UsageTable
+        APPROVALS_TABLE: !Ref ApprovalsTable
+    Tags:
+      project: genai-platform
+      env: !Ref Env
+
+Resources:
+  # ---------- API ----------
+  PlatformApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref Env
+      TracingEnabled: true
+      Auth:
+        ApiKeyRequired: true
+        UsagePlan:
+          CreateUsagePlan: PER_API
+          UsagePlanName: !Sub genai-platform-${Env}-default
+          Throttle:
+            RateLimit: 5
+            BurstLimit: 10
+          Quota:
+            Limit: 5000
+            Period: MONTH
+
+  # ---------- Lambdas ----------
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: health.app.handler
+      Description: Chequeo de salud de la plataforma
+      Events:
+        Health:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PlatformApi
+            Path: /v1/health
+            Method: get
+            Auth:
+              ApiKeyRequired: false
+
+  # ---------- Datos (DynamoDB on-demand: sin costo en reposo) ----------
+  PromptsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      Tags:
+        - { Key: project, Value: genai-platform }
+        - { Key: env, Value: !Ref Env }
+
+  UsageTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      Tags:
+        - { Key: project, Value: genai-platform }
+        - { Key: env, Value: !Ref Env }
+
+  ApprovalsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: status, AttributeType: S }
+        - { AttributeName: created_at, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: by-status
+          KeySchema:
+            - { AttributeName: status, KeyType: HASH }
+            - { AttributeName: created_at, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      Tags:
+        - { Key: project, Value: genai-platform }
+        - { Key: env, Value: !Ref Env }
+
+Outputs:
+  ApiUrl:
+    Description: URL base de la API
+    Value: !Sub https://${PlatformApi}.execute-api.${AWS::Region}.amazonaws.com/${Env}
+  PromptsTableName:
+    Value: !Ref PromptsTable
+  UsageTableName:
+    Value: !Ref UsageTable
+  ApprovalsTableName:
+    Value: !Ref ApprovalsTable

@@ -1,0 +1,37 @@
+# Configuración de SAM por entorno.
+# El perfil está fijado a propósito: así `sam deploy` nunca usa el perfil por defecto
+# de la máquina (que no es la cuenta de este proyecto).
+version = 0.1
+
+[default.global.parameters]
+profile = "genai-personal"
+region = "us-east-1"
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.validate.parameters]
+lint = true
+
+[default.deploy.parameters]
+stack_name = "genai-platform-dev"
+resolve_s3 = true
+s3_prefix = "genai-platform-dev"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+parameter_overrides = "Env=dev"
+tags = "project=genai-platform env=dev"
+
+[prod.global.parameters]
+profile = "genai-personal"
+region = "us-east-1"
+
+[prod.deploy.parameters]
+stack_name = "genai-platform-prod"
+resolve_s3 = true
+s3_prefix = "genai-platform-prod"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+parameter_overrides = "Env=prod"
+tags = "project=genai-platform env=prod"

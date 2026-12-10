@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# SAM
+.aws-sam/
+
+# Secretos y configuración local (nunca al repo)
+.env
+.env.*
+!.env.example
+*.pem
+
+# Resultados locales de evals
+evals/results/
+
+# Sistema
+.DS_Store

@@ -1,0 +1,49 @@
+# CLAUDE.md — genai-platform
+
+Contexto para cualquier sesión de Claude Code que trabaje en este repo. Leer esto primero, después `docs/BITACORA.md` (estado actual) y `docs/PLAN.md` (qué sigue).
+
+## Qué es
+
+Proyecto **personal de portfolio** de Francisco Percivaldi: una **plataforma de agentes de IA gobernada sobre AWS Bedrock** (gateway de modelos con costos por equipo, registro de prompts versionado, agente RAG con guardrails y human-in-the-loop, evals automáticas en CI, infra como código con SAM).
+
+Objetivo: mostrar en CV / LinkedIn / entrevistas experiencia concreta en plataformas GenAI gobernadas sobre Bedrock y en SDLC con agentes, para postular a puestos de **AI Engineer en LATAM (en español)**.
+
+## Reglas para trabajar acá
+
+1. **Responder siempre en español.** Código, nombres de archivos e identificadores en inglés; docs, README, commits y comentarios de negocio en español.
+2. **No gastar plata en AWS sin OK explícito de Francisco.** Antes de cualquier `sam deploy`, creación de recursos o corrida de evals contra Bedrock: confirmar cuenta, región y presupuesto. La cuenta/región/presupuesto aprobados se registran en `docs/BITACORA.md`.
+   - **Nunca usar los perfiles AWS `default` ni `fpercivaldi`**: pertenecen a otra cuenta AWS que no es la de este proyecto. Este proyecto usa **solo** el perfil `genai-personal` (cuenta personal). Todo comando AWS/SAM lleva `--profile genai-personal` (o `AWS_PROFILE=genai-personal`), y antes de crear recursos se verifica con `aws sts get-caller-identity --profile genai-personal`.
+   - No escribir IDs de cuenta, emails ni datos personales en el repo (va a ser público).
+3. **No inventar experiencia.** Es un proyecto personal; en README y textos de CV se presenta como tal ("proyecto de portfolio"), nunca como trabajo en una empresa.
+4. **No usar marcas ni datos reales.** El caso fintech es de un banco ficticio ("Banco Demo"); datos de clientes son sintéticos.
+5. **No tocar otros proyectos** de `PersonalProyects/` (en especial `cv-automation`).
+6. **Mantener la bitácora:** al terminar una sesión de trabajo, agregar una entrada en `docs/BITACORA.md` (qué se hizo, qué quedó pendiente, decisiones nuevas). Las decisiones de arquitectura van en `docs/DECISIONES.md` como ADR.
+7. **Sin OpenSearch Serverless** (mínimo mensual caro). Vectores en **S3 Vectors**.
+
+## Mapa de documentos
+
+| Archivo | Para qué |
+|---|---|
+| `README.md` | Presentación pública del proyecto (lo que ve un reclutador) |
+| `docs/PLAN.md` | Fases, entregables, checklist y definición de terminado |
+| `docs/ARQUITECTURA.md` | Diagrama y descripción de cada componente |
+| `docs/STACK_Y_COSTOS.md` | Tecnologías elegidas, desarrollo local, costos estimados, AWS Emulator / Amplify |
+| `docs/DECISIONES.md` | ADRs: qué se decidió y por qué |
+| `docs/BITACORA.md` | Estado actual y registro por sesión |
+
+## Stack (resumen)
+
+Python 3.13 en Lambda (arm64) · API Gateway REST · DynamoDB · S3 + S3 Vectors · Bedrock (Converse API, Claude + Amazon Nova, Titan Embeddings V2, Guardrails) · AWS SAM · GitHub Actions con OIDC · Powertools for AWS Lambda · pytest · `uv`. Fase 3: React + TypeScript (consola) y agente SDLC.
+
+## Comandos
+
+```bash
+uv sync                      # dependencias (Python 3.13 gestionado por uv)
+uv run ruff check . && uv run ruff format .   # lint + formato
+uv run pytest                # tests unitarios (sin AWS)
+uv export --no-dev --no-hashes --no-emit-project -o src/requirements.txt   # tras cambiar dependencias (lo usa sam build)
+sam validate --lint          # validar template (samconfig ya fija perfil genai-personal y región)
+sam build && sam local invoke HealthFunction   # prueba local de una Lambda (requiere Docker)
+uv run python -m evals.run --agent soporte_fintech   # evals (usa Bedrock real: cuesta)
+sam deploy --config-env dev  # SOLO con OK de Francisco
+```

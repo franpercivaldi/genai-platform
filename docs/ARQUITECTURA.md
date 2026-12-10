@@ -1,0 +1,107 @@
+# Arquitectura
+
+## Diagrama (MVP)
+
+```mermaid
+flowchart LR
+    subgraph Clientes
+        U[App / curl / consola futura]
+        CI[GitHub Actions<br/>evals]
+    end
+
+    U -->|API key por equipo| APIGW[API Gateway REST<br/>usage plans por equipo]
+    CI -->|OIDC| APIGW
+
+    subgraph Plataforma["Plataforma (AWS SAM)"]
+        APIGW --> AG[Lambda: agent runtime]
+        APIGW --> GW[Lambda: model gateway]
+        APIGW --> PR[Lambda: prompt registry]
+        APIGW --> AP[Lambda: approvals]
+
+        AG -->|todas las llamadas a modelos| GW
+        AG -->|resuelve prompt@alias| PR
+        AG -->|búsqueda semántica| SV[(S3 Vectors<br/>políticas)]
+        AG -->|tools de lectura| TM[Tools mock<br/>saldo]
+        AG -->|tool sensible| APPR[(DynamoDB<br/>approvals)]
+        AP --> APPR
+        AP -->|al aprobar| TS[Tools mock<br/>reclamo / bloqueo]
+
+        PR --> PT[(DynamoDB<br/>prompts)]
+        GW --> UT[(DynamoDB<br/>usage)]
+        GW --> CW[CloudWatch<br/>métricas + dashboard]
+    end
+
+    subgraph Bedrock["Amazon Bedrock"]
+        GR[Guardrails<br/>PII · temas · grounding]
+        C[Claude]
+        N[Amazon Nova]
+        E[Titan Embeddings V2]
+    end
+
+    GW -->|Converse API + guardrail| GR
+    GR --> C
+    GR -.fallback.-> N
+    AG --> E
+    S3[(S3<br/>documentos fuente)] -->|ingesta| E
+    E --> SV
+```
+
+## Componentes
+
+### 1. Model gateway (`src/gateway`)
+- Única puerta hacia Bedrock. Ningún agente llama a Bedrock directo (salvo embeddings).
+- Usa la **Converse API**: misma forma de request/response para Claude y Nova, con tool use y guardrails integrados.
+- **Política de modelos por agente**: modelo primario + cadena de fallback + `max_tokens` + timeout. Fallback ante `ThrottlingException`, `ServiceUnavailableException`, `ModelNotReadyException` o timeout.
+- **Costos**: calcula costo con `usage.inputTokens/outputTokens` × tabla de precios versionada, y lo guarda en `usage` (PK `team#agent`, SK `timestamp`) + métrica EMF `Cost`, dimensiones `Team`, `Agent`, `Model`.
+- **Atribución "nativa" opcional**: *application inference profiles* de Bedrock con tags por equipo para ver el costo en Cost Explorer (se evalúa en Fase 1).
+
+### 2. Prompt registry (`src/prompts`)
+- Versiones inmutables (`prompt_id` + `version`) con hash de contenido.
+- Alias `prod` / `staging` apuntan a una versión; promover o hacer rollback es una escritura condicional sobre el alias (no se reescribe historia).
+- Cada llamada del gateway registra qué `prompt_id@version` usó → trazabilidad entre calidad, costo y versión de prompt.
+
+### 3. Agent runtime (`src/agents`)
+- Loop propio de tool use sobre el gateway (sin framework), configurado por `agent.yaml`.
+- Template en `agents/_template/`; cada agente = config + prompt + tools + dataset de evals.
+- **RAG**: top-k de S3 Vectors con filtros por metadata (categoría de política); los fragmentos van como contexto con su fuente para poder citar.
+- **Tools**: cada tool declara `sensitive: true|false`. Las sensibles no se ejecutan: generan una aprobación pendiente.
+
+### 4. Guardrails + HITL
+- **Bedrock Guardrail** asociado a cada llamada del gateway (input y output): PII (enmascarar), temas denegados, filtros de contenido, grounding.
+- **Approvals**: tabla con `PENDING → APPROVED/REJECTED → EXECUTED`, quién aprobó, cuándo y payload. Endpoint para aprobar/rechazar; la ejecución es idempotente.
+
+### 5. Evals (`evals/`)
+- Runner en Python que llama al agente desplegado (o local) con cada caso del dataset dorado.
+- Graders: determinísticos (¿llamó a la tool correcta? ¿pidió aprobación? ¿hay PII en la salida?) + **LLM-as-judge** con rúbrica (modelo juez distinto del evaluado).
+- Resultado: JSON + resumen markdown; exit code ≠ 0 si no se cumplen los umbrales del `agent.yaml`.
+
+## Estructura del repo (prevista)
+
+```
+genai-platform/
+├── template.yaml            # SAM
+├── samconfig.toml           # entornos dev / prod
+├── pyproject.toml           # uv
+├── src/
+│   ├── gateway/             # handler, políticas, fallback, pricing
+│   ├── prompts/             # registro de prompts
+│   ├── agents/              # runtime de agentes + tools
+│   ├── approvals/           # human-in-the-loop
+│   └── shared/              # logging, config, clientes AWS
+├── agents/
+│   ├── _template/           # agent.yaml, prompt.md, tools.py, evals.jsonl
+│   └── soporte_fintech/
+├── knowledge/soporte_fintech/   # políticas ficticias de "Banco Demo" (markdown)
+├── evals/                   # runner, graders, rúbricas
+├── scripts/                 # new_agent.py, ingest.py, seed_prompts.py
+├── tests/                   # pytest (sin AWS, con stubs)
+├── .github/workflows/       # ci.yml, evals.yml, deploy.yml
+└── docs/
+```
+
+## Seguridad y gobierno (resumen)
+
+- IAM de mínimo privilegio por Lambda (cada función solo accede a su tabla / modelos permitidos).
+- GitHub Actions asume un rol vía **OIDC** (sin access keys guardadas).
+- Datos sintéticos únicamente; logs sin PII (el guardrail enmascara antes de loguear).
+- Tags `project=genai-platform`, `env=dev|prod` en todos los recursos + AWS Budget con alertas.
