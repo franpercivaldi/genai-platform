@@ -13,7 +13,8 @@ Objetivo: mostrar en CV / LinkedIn / entrevistas experiencia concreta en platafo
 1. **Responder siempre en español.** Código, nombres de archivos e identificadores en inglés; docs, README, commits y comentarios de negocio en español.
 2. **No gastar plata en AWS sin OK explícito de Francisco.** Antes de cualquier `sam deploy`, creación de recursos o corrida de evals contra Bedrock: confirmar cuenta, región y presupuesto. La cuenta/región/presupuesto aprobados se registran en `docs/BITACORA.md`.
    - **Nunca usar los perfiles AWS `default` ni `fpercivaldi`**: pertenecen a otra cuenta AWS que no es la de este proyecto. Este proyecto usa **solo** el perfil `genai-personal` (cuenta personal). Todo comando AWS/SAM lleva `--profile genai-personal` (o `AWS_PROFILE=genai-personal`), y antes de crear recursos se verifica con `aws sts get-caller-identity --profile genai-personal`.
-   - No escribir IDs de cuenta, emails ni datos personales en el repo (va a ser público).
+   - No escribir IDs de cuenta, emails ni datos personales en el repo (es público).
+   - **GitHub:** el repo es de la cuenta personal `franpercivaldi`, que en la máquina **no** es la cuenta activa de `gh`. No cambiar la cuenta activa (`gh auth switch`): para comandos `gh` usar `GH_TOKEN=$(gh auth token --user franpercivaldi) gh ...`. `git push` ya funciona: el repo tiene un credential helper local que usa esa cuenta.
 3. **No inventar experiencia.** Es un proyecto personal; en README y textos de CV se presenta como tal ("proyecto de portfolio"), nunca como trabajo en una empresa.
 4. **No usar marcas ni datos reales.** El caso fintech es de un banco ficticio ("Banco Demo"); datos de clientes son sintéticos.
 5. **No tocar otros proyectos** de `PersonalProyects/` (en especial `cv-automation`).
