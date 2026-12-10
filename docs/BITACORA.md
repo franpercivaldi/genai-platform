@@ -4,7 +4,8 @@ Estado actual arriba; registro por sesión abajo (más reciente primero). Cada s
 
 ## Estado actual
 
-- **Fase:** 0 → 1. Esqueleto del repo listo (sin deploy). Único recurso en AWS: el presupuesto de Budgets (gratis).
+- **Fase:** 1 — gateway de modelos implementado y testeado con mocks (sin deploy). Único recurso en AWS: el presupuesto de Budgets (gratis).
+- **⛔ Bloqueo Bedrock:** la cuenta no puede invocar modelos todavía (`Operation not allowed`; `get-foundation-model-availability` → `NOT_AUTHORIZED` incluso en Nova). Falta además el formulario de caso de uso de Anthropic. Francisco lo resuelve desde la consola (ver registro de la sesión 1).
 - **Cuenta AWS:** cuenta **personal** de Francisco (ya existente, probablemente sin free tier de 12 meses). Perfil local: `genai-personal` — ✅ configurado con `aws login` (2026-12-10), región `us-east-1`, verificado con `sts get-caller-identity`. ✅ Entra con el usuario IAM admin que ya existía en la cuenta personal (ya no como root). Pendiente: activarle MFA. Las contraseñas no se guardan en el repo ni en archivos.
   - ⛔ Los perfiles `default` y `fpercivaldi` de esta Mac pertenecen a **otra cuenta**: no usarlos nunca en este proyecto.
 - **Región:** `us-east-1` ✅ confirmada.
@@ -14,9 +15,11 @@ Estado actual arriba; registro por sesión abajo (más reciente primero). Cada s
 
 ## Próximos pasos
 
-1. Rol IAM para GitHub Actions vía OIDC (cuando haga falta correr evals en CI).
-2. Habilitar acceso a modelos en Bedrock y listar IDs disponibles en `us-east-1`.
-3. Fase 1: gateway de modelos (con tests unitarios y mocks, sin deploy).
+1. Desbloquear Bedrock (formulario de Anthropic + habilitación de la cuenta) y repetir la prueba mínima con `aws bedrock-runtime converse`.
+2. Verificar precios reales en la página de Bedrock y completar `src/gateway/config/models.json` (hoy son estimados).
+3. Gateway: derivar `team_id` de la API key en vez del body; primer `sam deploy` a dev (con OK).
+4. Registro de prompts (DynamoDB, versiones + alias + rollback).
+5. Rol IAM para GitHub Actions vía OIDC (para evals en CI).
 
 ## Registro
 
@@ -27,3 +30,6 @@ Estado actual arriba; registro por sesión abajo (más reciente primero). Cada s
 - Cuenta: se confirmó que los perfiles por defecto de la Mac son de otra cuenta; se creó el perfil `genai-personal` (cuenta personal, usuario IAM admin existente, no root).
 - Región `us-east-1` y presupuesto USD 15/mes confirmados; AWS Budget creado.
 - Esqueleto: `pyproject.toml` (uv, Python 3.13, Powertools, boto3, pydantic; dev: pytest, ruff, moto), `template.yaml` (API con API key + usage plan, Lambda de health, tablas `prompts`/`usage`/`approvals` on-demand), `samconfig.toml` (perfil fijado, entornos dev/prod), test de health y workflow `ci.yml` (lint, tests, `sam validate`). Nada desplegado.
+- CI: falló `sam validate` en GitHub porque el perfil estaba en `[default.global]` de `samconfig.toml`; se movió solo a deploy/delete/sync/logs.
+- Bedrock: modelos disponibles en `us-east-1` (Claude Haiku/Sonnet/Opus 5.5 solo vía inference profile `us.`/`global.`; Nova Micro/Lite/Pro; Titan Embeddings V2). Prueba de invocación bloqueada por la cuenta (ver estado).
+- Gateway (`src/gateway/`): catálogo de modelos y políticas en JSON (`premium`/`standard`/`economy`), router con Converse API y fallback solo ante errores transitorios, costo con `Decimal`, registro en DynamoDB + métricas EMF por equipo/agente/modelo, endpoint `POST /v1/chat`. 13 tests (botocore Stubber + moto). Agregado al template con IAM de mínimo privilegio para perfiles cross-region.

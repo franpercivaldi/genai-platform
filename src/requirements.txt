@@ -4,10 +4,13 @@ annotated-types==0.8.0
     # via pydantic
 aws-lambda-powertools==3.41.0
     # via genai-platform
+aws-xray-sdk==2.16.0
+    # via aws-lambda-powertools
 boto3==1.44.22
     # via genai-platform
 botocore==1.44.22
     # via
+    #   aws-xray-sdk
     #   boto3
     #   s3transfer
 jmespath==1.1.0
@@ -35,3 +38,5 @@ typing-inspection==0.4.5
     # via pydantic
 urllib3==2.8.0
     # via botocore
+wrapt==2.5.2
+    # via aws-xray-sdk

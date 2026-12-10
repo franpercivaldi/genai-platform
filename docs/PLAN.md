@@ -23,19 +23,20 @@ Tener, en 2 semanas, un repo público que demuestre una **plataforma GenAI gober
 - [ ] Revisar en Billing → Free Tier / Credits qué beneficios quedan en la cuenta personal.
 - [ ] Confirmar **región** (propuesta: `us-east-1`) y **presupuesto mensual** (propuesta: USD 15).
 - [ ] Crear AWS Budget con alertas al 50 % / 80 % / 100 % y tags `project=genai-platform`.
-- [ ] Habilitar acceso a modelos en Bedrock (Claude y Nova) y verificar IDs disponibles con `aws bedrock list-foundation-models` / `list-inference-profiles`.
+- [x] Verificar IDs disponibles con `aws bedrock list-foundation-models` / `list-inference-profiles`.
+- [ ] Habilitar invocación de modelos en la cuenta (formulario de Anthropic + cuenta autorizada).
 - [x] Instalar herramientas locales: SAM CLI, `uv`, Python 3.13 (vía uv), Docker. AWS Emulator queda opcional.
 - [ ] `git init`, repo en GitHub, rol IAM para GitHub Actions vía OIDC (sin access keys).
 
 ### Fase 1 — Núcleo de plataforma (semana 1)
 
 **1. Gateway de modelos**
-- [ ] Endpoint `POST /v1/chat` que recibe `{agent_id, team_id, messages, model_policy}` y llama a Bedrock con la **Converse API** (misma interfaz para Claude y Nova).
-- [ ] Cadena de fallback configurable por agente (p. ej. Claude → Nova Pro → Nova Lite) ante throttling, errores 5xx o timeout; uso de *cross-region inference profiles*.
-- [ ] Registro por llamada en DynamoDB (`usage`): equipo, agente, modelo, tokens in/out, latencia, costo estimado, si hubo fallback.
+- [x] Endpoint `POST /v1/chat` que recibe `{agent_id, team_id, messages, model_policy}` y llama a Bedrock con la **Converse API** (misma interfaz para Claude y Nova).
+- [x] Cadena de fallback configurable por agente (p. ej. Claude → Nova Pro → Nova Lite) ante throttling, errores 5xx o timeout; uso de *cross-region inference profiles*.
+- [x] Registro por llamada en DynamoDB (`usage`): equipo, agente, modelo, tokens in/out, latencia, costo estimado, si hubo fallback.
 - [ ] Métricas en CloudWatch (EMF vía Powertools): costo y tokens por equipo/agente; dashboard.
 - [ ] API keys + usage plans de API Gateway por equipo (cuotas y throttling por equipo).
-- [ ] Tabla de precios por modelo versionada en el repo (fuente: página de precios de Bedrock).
+- [x] Tabla de precios por modelo versionada en el repo (fuente: página de precios de Bedrock).
 
 **2. Registro de prompts**
 - [ ] Tabla `prompts`: PK `prompt_id`, SK `version` (inmutable), con hash, autor, fecha, modelo sugerido y variables.

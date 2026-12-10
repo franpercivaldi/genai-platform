@@ -1,10 +1,10 @@
 # Configuración de SAM por entorno.
-# El perfil está fijado a propósito: así `sam deploy` nunca usa el perfil por defecto
-# de la máquina (que no es la cuenta de este proyecto).
+# El perfil se fija SOLO en los comandos que hablan con la cuenta (deploy, delete, sync, logs):
+# así nunca se usa el perfil por defecto de la máquina (que no es la cuenta de este proyecto),
+# y los comandos offline (validate, build) funcionan también en CI, donde ese perfil no existe.
 version = 0.1
 
 [default.global.parameters]
-profile = "genai-personal"
 region = "us-east-1"
 
 [default.build.parameters]
@@ -15,6 +15,7 @@ parallel = true
 lint = true
 
 [default.deploy.parameters]
+profile = "genai-personal"
 stack_name = "genai-platform-dev"
 resolve_s3 = true
 s3_prefix = "genai-platform-dev"
@@ -23,11 +24,24 @@ confirm_changeset = true
 parameter_overrides = "Env=dev"
 tags = "project=genai-platform env=dev"
 
-[prod.global.parameters]
+[default.delete.parameters]
 profile = "genai-personal"
+stack_name = "genai-platform-dev"
+
+[default.sync.parameters]
+profile = "genai-personal"
+stack_name = "genai-platform-dev"
+parameter_overrides = "Env=dev"
+
+[default.logs.parameters]
+profile = "genai-personal"
+stack_name = "genai-platform-dev"
+
+[prod.global.parameters]
 region = "us-east-1"
 
 [prod.deploy.parameters]
+profile = "genai-personal"
 stack_name = "genai-platform-prod"
 resolve_s3 = true
 s3_prefix = "genai-platform-prod"
@@ -35,3 +49,7 @@ capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
 parameter_overrides = "Env=prod"
 tags = "project=genai-platform env=prod"
+
+[prod.delete.parameters]
+profile = "genai-personal"
+stack_name = "genai-platform-prod"

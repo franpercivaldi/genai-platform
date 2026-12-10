@@ -5,7 +5,7 @@ description = "Plataforma de agentes gobernada sobre AWS Bedrock (proyecto de po
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "aws-lambda-powertools>=3.0",
+    "aws-lambda-powertools[tracer]>=3.0",
     "boto3>=1.35",
     "pydantic>=2.8",
 ]

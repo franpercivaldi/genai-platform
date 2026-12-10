@@ -1,0 +1,42 @@
+{
+  "_doc": "Catálogo de modelos del gateway. Precios en USD por millón de tokens. ESTIMADOS, SIN VERIFICAR: Claude = precio de lista de Anthropic + 10% de recargo asumido por perfil regional us.; Nova = precios históricos de Bedrock. Antes de usar los costos en reportes, verificar contra la página de precios de Amazon Bedrock (us-east-1) y completar pricing_last_reviewed.",
+  "pricing_last_reviewed": null,
+  "models": {
+    "us.anthropic.claude-opus-5-5": {
+      "provider": "anthropic",
+      "input_per_mtok": "4.40",
+      "output_per_mtok": "22.00",
+      "supports_temperature": false
+    },
+    "us.anthropic.claude-sonnet-5-5": {
+      "provider": "anthropic",
+      "input_per_mtok": "2.20",
+      "output_per_mtok": "11.00",
+      "supports_temperature": false
+    },
+    "us.anthropic.claude-haiku-5-5": {
+      "provider": "anthropic",
+      "input_per_mtok": "0.11",
+      "output_per_mtok": "0.55",
+      "supports_temperature": false
+    },
+    "us.amazon.nova-pro-v1:0": {
+      "provider": "amazon",
+      "input_per_mtok": "0.80",
+      "output_per_mtok": "3.20",
+      "supports_temperature": true
+    },
+    "us.amazon.nova-lite-v1:0": {
+      "provider": "amazon",
+      "input_per_mtok": "0.06",
+      "output_per_mtok": "0.24",
+      "supports_temperature": true
+    },
+    "us.amazon.nova-micro-v1:0": {
+      "provider": "amazon",
+      "input_per_mtok": "0.035",
+      "output_per_mtok": "0.14",
+      "supports_temperature": true
+    }
+  }
+}

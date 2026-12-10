@@ -67,6 +67,37 @@ Resources:
             Auth:
               ApiKeyRequired: false
 
+  GatewayFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: gateway.app.handler
+      Description: Model gateway (Converse API + fallback + costos por equipo/agente)
+      Timeout: 90
+      Policies:
+        - DynamoDBWritePolicy:
+            TableName: !Ref UsageTable
+        - Statement:
+            - Sid: InvokeBedrockModels
+              Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource:
+                # Perfiles cross-region (us.*) de esta cuenta...
+                - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/us.anthropic.*
+                - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/us.amazon.nova-*
+                # ...y el modelo base en cualquier región a la que el perfil pueda rutear.
+                - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.*
+                - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/amazon.nova-*
+      Events:
+        Chat:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PlatformApi
+            Path: /v1/chat
+            Method: post
+
   # ---------- Datos (DynamoDB on-demand: sin costo en reposo) ----------
   PromptsTable:
     Type: AWS::DynamoDB::Table
