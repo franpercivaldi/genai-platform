@@ -15,7 +15,7 @@ Estado actual arriba; registro por sesión abajo (más reciente primero). Cada s
 
 ## Próximos pasos
 
-1. Pedir a AWS acceso a Claude 4.7+/5.5 (caso de soporte) y, cuando esté, sumarlos a las políticas.
+1. ⏳ Caso de soporte abierto (2026-12-10, tipo Cuenta, gravedad "Pregunta general", respuesta en ~24 h) pidiendo habilitar Claude 4.7+/5.5. Cuando lo habiliten: probar `us.anthropic.claude-sonnet-5-5` por Converse y sumarlos a las políticas.
 2. Verificar precios reales en la página de Bedrock y completar `src/gateway/config/models.json` (hoy son estimados).
 3. Gateway: derivar `team_id` de la API key en vez del body; primer `sam deploy` a dev (con OK).
 4. Registro de prompts (DynamoDB, versiones + alias + rollback).
@@ -35,3 +35,4 @@ Estado actual arriba; registro por sesión abajo (más reciente primero). Cada s
 - Gateway (`src/gateway/`): catálogo de modelos y políticas en JSON (`premium`/`standard`/`economy`), router con Converse API y fallback solo ante errores transitorios, costo con `Decimal`, registro en DynamoDB + métricas EMF por equipo/agente/modelo, endpoint `POST /v1/chat`. 13 tests (botocore Stubber + moto). Agregado al template con IAM de mínimo privilegio para perfiles cross-region.
 - Bedrock desbloqueado (ver estado). Prueba real del `ModelRouter` sin deploy: `economy` → Haiku 4.5 (32/58 tokens, ~1,4 s), `standard` → Sonnet 4.6 (32/70 tokens, ~1,5 s); costo total < USD 0,002.
 - Para usar las credenciales de `aws login` desde Python hace falta `botocore[crt]` (agregado como dependencia de desarrollo; en Lambda no se usa).
+- Caso de soporte abierto en AWS para habilitar Claude 4.7+/5.5 en la cuenta (el número está en el Centro de soporte, no en el repo).
