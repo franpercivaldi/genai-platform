@@ -47,5 +47,6 @@ AWS_PROFILE=genai-personal PYTHONPATH=src uv run python <script>   # llamar a Be
 sam validate --lint          # validar template (samconfig ya fija perfil genai-personal y región)
 sam build && sam local invoke HealthFunction   # prueba local de una Lambda (requiere Docker)
 uv run python -m evals.run --agent soporte_fintech   # evals (usa Bedrock real: cuesta)
-sam deploy --config-env dev  # SOLO con OK de Francisco
+sam deploy                   # dev (entorno "default" de samconfig). SOLO con OK de Francisco
+scripts/chat.sh "mensaje" [economy|standard|premium]   # probar el gateway desplegado (cuesta centavos)
 ```

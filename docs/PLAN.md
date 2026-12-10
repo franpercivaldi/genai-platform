@@ -7,7 +7,7 @@ Tener, en 2 semanas, un repo público que demuestre una **plataforma GenAI gober
 ## Definición de terminado (MVP)
 
 - [ ] Repo con README en español y diagrama de arquitectura.
-- [ ] `sam build && sam deploy --config-env dev` despliega todo desde cero en una cuenta limpia.
+- [ ] `sam build && sam deploy` despliega todo desde cero en una cuenta limpia.
 - [ ] `sam delete` lo borra todo (sin recursos huérfanos que sigan cobrando).
 - [ ] Evals corriendo en GitHub Actions; un PR que empeora el prompt **falla** el pipeline.
 - [ ] Guion de demo de 3 minutos (`docs/GUION_DEMO.md`) y, si se puede, video grabado.
@@ -18,13 +18,13 @@ Tener, en 2 semanas, un repo público que demuestre una **plataforma GenAI gober
 ### Fase 0 — Preparación (día 1)
 
 - [x] Cuenta AWS: la **personal** de Francisco (nunca los perfiles `default`/`fpercivaldi`, que son de otra cuenta).
-- [ ] Configurar el perfil local `genai-personal` y verificar con `aws sts get-caller-identity --profile genai-personal`.
-- [ ] Fijar el perfil en `samconfig.toml` (`profile = "genai-personal"`) para que `sam deploy` nunca use el perfil por defecto.
+- [x] Configurar el perfil local `genai-personal` y verificar con `aws sts get-caller-identity --profile genai-personal`.
+- [x] Fijar el perfil en `samconfig.toml` (`profile = "genai-personal"`) para que `sam deploy` nunca use el perfil por defecto.
 - [ ] Revisar en Billing → Free Tier / Credits qué beneficios quedan en la cuenta personal.
-- [ ] Confirmar **región** (propuesta: `us-east-1`) y **presupuesto mensual** (propuesta: USD 15).
-- [ ] Crear AWS Budget con alertas al 50 % / 80 % / 100 % y tags `project=genai-platform`.
+- [x] Confirmar **región** (propuesta: `us-east-1`) y **presupuesto mensual** (propuesta: USD 15).
+- [x] Crear AWS Budget con alertas al 50 % / 80 % / 100 % y tags `project=genai-platform`.
 - [x] Verificar IDs disponibles con `aws bedrock list-foundation-models` / `list-inference-profiles`.
-- [ ] Habilitar invocación de modelos en la cuenta (formulario de Anthropic + cuenta autorizada).
+- [x] Habilitar invocación de modelos en la cuenta (formulario de Anthropic + cuenta autorizada).
 - [x] Instalar herramientas locales: SAM CLI, `uv`, Python 3.13 (vía uv), Docker. AWS Emulator queda opcional.
 - [ ] `git init`, repo en GitHub, rol IAM para GitHub Actions vía OIDC (sin access keys).
 

@@ -1,6 +1,6 @@
 # genai-platform — Plataforma de agentes gobernada sobre AWS Bedrock
 
-> Proyecto personal de portfolio. Estado: **esqueleto** (infra base y CI, sin funcionalidad de IA todavía). Ver [`docs/BITACORA.md`](docs/BITACORA.md).
+> Proyecto personal de portfolio. Estado: **en construcción** — gateway de modelos (Claude + Nova con fallback y costo por equipo/agente) desplegado en AWS; registro de prompts, agente, guardrails y evals en camino. Ver [`docs/BITACORA.md`](docs/BITACORA.md).
 
 Una plataforma interna, del estilo de las que arman los equipos de plataforma de IA en bancos y fintechs, para que distintos equipos creen agentes de IA **sin perder control**: cada llamada a un modelo pasa por un gateway que aplica fallback y registra costo por equipo y por agente; los prompts están versionados y se pueden revertir; los agentes salen de un template con guardrails y aprobación humana para acciones sensibles; y ningún cambio llega a producción si las evals automáticas bajan la calidad.
 

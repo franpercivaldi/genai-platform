@@ -4,7 +4,7 @@ Estado actual arriba; registro por sesión abajo (más reciente primero). Cada s
 
 ## Estado actual
 
-- **Fase:** 1 — gateway de modelos implementado y testeado con mocks (sin deploy). Único recurso en AWS: el presupuesto de Budgets (gratis).
+- **Fase:** 1 — gateway de modelos ✅ **desplegado en dev** (stack `genai-platform-dev`, 2026-12-10) y probado de punta a punta por la URL pública con API key. La URL está en los outputs del stack (no se escribe en el repo); para probar: `scripts/chat.sh "mensaje" [policy]`. Recursos: API Gateway + 2 Lambdas + 3 tablas DynamoDB, todo pago por uso (≈ USD 0 sin tráfico).
 - **Bedrock:** ✅ desbloqueado (2026-12-10). Causa del bloqueo: "Método de pago no válido"; se resolvió verificando una tarjeta nueva y dejándola como predeterminada. Formulario de Anthropic registrado y oferta de Marketplace aceptada (Haiku/Sonnet/Opus 5.5). **Disponibles hoy:** Nova (Micro/Lite/Pro) y Claude hasta 4.6 (Haiku 4.5, Sonnet 4.6, Opus 4.6) vía Converse con perfiles `us.`. **No disponibles:** Claude 4.7+ (incluidos 5.5) → `not available for this account` tanto en Converse como en el endpoint Mantle (`bedrock-mantle`, Messages API); parece una restricción de cuenta sobre los modelos más nuevos → pedir acceso por caso de soporte. Las políticas del gateway usan por ahora los modelos disponibles.
 - **Cuenta AWS:** cuenta **personal** de Francisco (ya existente, probablemente sin free tier de 12 meses). Perfil local: `genai-personal` — ✅ configurado con `aws login` (2026-12-10), región `us-east-1`, verificado con `sts get-caller-identity`. ✅ Entra con el usuario IAM admin que ya existía en la cuenta personal (ya no como root). Pendiente: activarle MFA. Las contraseñas no se guardan en el repo ni en archivos.
   - ⛔ Los perfiles `default` y `fpercivaldi` de esta Mac pertenecen a **otra cuenta**: no usarlos nunca en este proyecto.
@@ -17,9 +17,11 @@ Estado actual arriba; registro por sesión abajo (más reciente primero). Cada s
 
 1. ⏳ Caso de soporte abierto (2026-12-10, tipo Cuenta, gravedad "Pregunta general", respuesta en ~24 h) pidiendo habilitar Claude 4.7+/5.5. Cuando lo habiliten: probar `us.anthropic.claude-sonnet-5-5` por Converse y sumarlos a las políticas.
 2. Verificar precios reales en la página de Bedrock y completar `src/gateway/config/models.json` (hoy son estimados).
-3. Gateway: derivar `team_id` de la API key en vez del body; primer `sam deploy` a dev (con OK).
+3. Gateway: derivar `team_id` de la API key en vez del body (hoy el equipo viene en el body y cualquiera con la key puede declarar otro equipo).
 4. Registro de prompts (DynamoDB, versiones + alias + rollback).
 5. Rol IAM para GitHub Actions vía OIDC (para evals en CI).
+6. Gateway: API Gateway REST corta a los **29 s** aunque la Lambda tenga 90 s de timeout → para respuestas largas, bajar `max_tokens` por política o pasar a streaming / Lambda Function URL más adelante.
+7. Métricas EMF: cada combinación equipo × agente × modelo es una métrica distinta de CloudWatch (10 gratis, después ~USD 0,30/mes c/u, prorrateado por hora en que se publica). Con muchos agentes, sacar `Model` de las dimensiones o agregar por agente.
 
 ## Registro
 
@@ -36,3 +38,8 @@ Estado actual arriba; registro por sesión abajo (más reciente primero). Cada s
 - Bedrock desbloqueado (ver estado). Prueba real del `ModelRouter` sin deploy: `economy` → Haiku 4.5 (32/58 tokens, ~1,4 s), `standard` → Sonnet 4.6 (32/70 tokens, ~1,5 s); costo total < USD 0,002.
 - Para usar las credenciales de `aws login` desde Python hace falta `botocore[crt]` (agregado como dependencia de desarrollo; en Lambda no se usa).
 - Caso de soporte abierto en AWS para habilitar Claude 4.7+/5.5 en la cuenta (el número está en el Centro de soporte, no en el repo).
+- **Primer deploy a dev** (con OK de Francisco): `sam build` (dependencias compiladas para Linux ARM64) → change set revisado (15 recursos, todos nuevos) → stack `genai-platform-dev` creado en 62 s.
+- Pruebas por la URL pública: `/v1/health` sin key → 200; `/v1/chat` sin key o con key falsa → 403; con key → 200 (`economy` → Haiku 4.5, 622 ms; `standard` → Sonnet 4.6, ~1 s); política inexistente → 400. Registros en la tabla de uso y métricas `CostUSD`/tokens/latencia/fallback en CloudWatch (namespace `GenAIPlatform`). Cold start de la Lambda: ~1,5 s.
+- Aprendizaje: una **API key nueva tarda ~1-2 min en propagarse**; mientras tanto API Gateway responde 403 de forma intermitente (algunos nodos ya la conocen y otros no). Confirmado en los logs: el 403 no llegó a la Lambda.
+- `scripts/chat.sh`: llama al endpoint leyendo URL y API key del stack (la key no se guarda en archivos).
+- Costo de todas las pruebas reales del día: < USD 0,01.
