@@ -1,16 +1,27 @@
 {
-  "_doc": "Políticas de modelo: cada agente elige una por nombre. La lista es el orden de intento (primario primero, después fallbacks). Mezclar proveedores (Anthropic + Amazon) hace que una caída o throttling de uno no tumbe al agente.",
+  "_doc": "Políticas de modelo: cada agente elige una por nombre. La lista es el orden de intento (primario primero, después fallbacks). Mezclar proveedores (Anthropic + Amazon) hace que una caída o throttling de uno no tumbe al agente. Los Claude 5.5 están en el catálogo pero fuera de las políticas mientras la cuenta no tenga acceso.",
   "policies": {
     "premium": {
-      "models": ["us.anthropic.claude-opus-5-5", "us.anthropic.claude-sonnet-5-5", "us.amazon.nova-pro-v1:0"],
+      "models": [
+        "us.anthropic.claude-opus-4-6-v1",
+        "us.anthropic.claude-sonnet-4-6",
+        "us.amazon.nova-pro-v1:0"
+      ],
       "max_tokens": 8192
     },
     "standard": {
-      "models": ["us.anthropic.claude-sonnet-5-5", "us.anthropic.claude-haiku-5-5", "us.amazon.nova-lite-v1:0"],
+      "models": [
+        "us.anthropic.claude-sonnet-4-6",
+        "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "us.amazon.nova-lite-v1:0"
+      ],
       "max_tokens": 4096
     },
     "economy": {
-      "models": ["us.anthropic.claude-haiku-5-5", "us.amazon.nova-micro-v1:0"],
+      "models": [
+        "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "us.amazon.nova-micro-v1:0"
+      ],
       "max_tokens": 2048
     }
   }

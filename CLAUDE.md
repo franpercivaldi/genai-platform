@@ -43,6 +43,7 @@ uv sync                      # dependencias (Python 3.13 gestionado por uv)
 uv run ruff check . && uv run ruff format .   # lint + formato
 uv run pytest                # tests unitarios (sin AWS)
 uv export --no-dev --no-hashes --no-emit-project -o src/requirements.txt   # tras cambiar dependencias (lo usa sam build)
+AWS_PROFILE=genai-personal PYTHONPATH=src uv run python <script>   # llamar a Bedrock real desde local (cuesta; requiere botocore[crt], ya en dev)
 sam validate --lint          # validar template (samconfig ya fija perfil genai-personal y región)
 sam build && sam local invoke HealthFunction   # prueba local de una Lambda (requiere Docker)
 uv run python -m evals.run --agent soporte_fintech   # evals (usa Bedrock real: cuesta)

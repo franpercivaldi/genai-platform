@@ -5,7 +5,7 @@ Estado actual arriba; registro por sesión abajo (más reciente primero). Cada s
 ## Estado actual
 
 - **Fase:** 1 — gateway de modelos implementado y testeado con mocks (sin deploy). Único recurso en AWS: el presupuesto de Budgets (gratis).
-- **⛔ Bloqueo Bedrock:** la cuenta no puede invocar modelos todavía (`Operation not allowed`; `get-foundation-model-availability` → `NOT_AUTHORIZED` incluso en Nova). Falta además el formulario de caso de uso de Anthropic. Francisco lo resuelve desde la consola (ver registro de la sesión 1).
+- **Bedrock:** ✅ desbloqueado (2026-12-10). Causa del bloqueo: "Método de pago no válido"; se resolvió verificando una tarjeta nueva y dejándola como predeterminada. Formulario de Anthropic registrado y oferta de Marketplace aceptada (Haiku/Sonnet/Opus 5.5). **Disponibles hoy:** Nova (Micro/Lite/Pro) y Claude hasta 4.6 (Haiku 4.5, Sonnet 4.6, Opus 4.6) vía Converse con perfiles `us.`. **No disponibles:** Claude 4.7+ (incluidos 5.5) → `not available for this account` tanto en Converse como en el endpoint Mantle (`bedrock-mantle`, Messages API); parece una restricción de cuenta sobre los modelos más nuevos → pedir acceso por caso de soporte. Las políticas del gateway usan por ahora los modelos disponibles.
 - **Cuenta AWS:** cuenta **personal** de Francisco (ya existente, probablemente sin free tier de 12 meses). Perfil local: `genai-personal` — ✅ configurado con `aws login` (2026-12-10), región `us-east-1`, verificado con `sts get-caller-identity`. ✅ Entra con el usuario IAM admin que ya existía en la cuenta personal (ya no como root). Pendiente: activarle MFA. Las contraseñas no se guardan en el repo ni en archivos.
   - ⛔ Los perfiles `default` y `fpercivaldi` de esta Mac pertenecen a **otra cuenta**: no usarlos nunca en este proyecto.
 - **Región:** `us-east-1` ✅ confirmada.
@@ -15,7 +15,7 @@ Estado actual arriba; registro por sesión abajo (más reciente primero). Cada s
 
 ## Próximos pasos
 
-1. Desbloquear Bedrock (formulario de Anthropic + habilitación de la cuenta) y repetir la prueba mínima con `aws bedrock-runtime converse`.
+1. Pedir a AWS acceso a Claude 4.7+/5.5 (caso de soporte) y, cuando esté, sumarlos a las políticas.
 2. Verificar precios reales en la página de Bedrock y completar `src/gateway/config/models.json` (hoy son estimados).
 3. Gateway: derivar `team_id` de la API key en vez del body; primer `sam deploy` a dev (con OK).
 4. Registro de prompts (DynamoDB, versiones + alias + rollback).
@@ -33,3 +33,5 @@ Estado actual arriba; registro por sesión abajo (más reciente primero). Cada s
 - CI: falló `sam validate` en GitHub porque el perfil estaba en `[default.global]` de `samconfig.toml`; se movió solo a deploy/delete/sync/logs.
 - Bedrock: modelos disponibles en `us-east-1` (Claude Haiku/Sonnet/Opus 5.5 solo vía inference profile `us.`/`global.`; Nova Micro/Lite/Pro; Titan Embeddings V2). Prueba de invocación bloqueada por la cuenta (ver estado).
 - Gateway (`src/gateway/`): catálogo de modelos y políticas en JSON (`premium`/`standard`/`economy`), router con Converse API y fallback solo ante errores transitorios, costo con `Decimal`, registro en DynamoDB + métricas EMF por equipo/agente/modelo, endpoint `POST /v1/chat`. 13 tests (botocore Stubber + moto). Agregado al template con IAM de mínimo privilegio para perfiles cross-region.
+- Bedrock desbloqueado (ver estado). Prueba real del `ModelRouter` sin deploy: `economy` → Haiku 4.5 (32/58 tokens, ~1,4 s), `standard` → Sonnet 4.6 (32/70 tokens, ~1,5 s); costo total < USD 0,002.
+- Para usar las credenciales de `aws login` desde Python hace falta `botocore[crt]` (agregado como dependencia de desarrollo; en Lambda no se usa).

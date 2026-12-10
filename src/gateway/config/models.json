@@ -1,5 +1,5 @@
 {
-  "_doc": "Catálogo de modelos del gateway. Precios en USD por millón de tokens. ESTIMADOS, SIN VERIFICAR: Claude = precio de lista de Anthropic + 10% de recargo asumido por perfil regional us.; Nova = precios históricos de Bedrock. Antes de usar los costos en reportes, verificar contra la página de precios de Amazon Bedrock (us-east-1) y completar pricing_last_reviewed.",
+  "_doc": "Catálogo de modelos del gateway. Precios en USD por millón de tokens. ESTIMADOS, SIN VERIFICAR: Claude = precio de lista de Anthropic + 10% de recargo asumido por perfil regional us.; Nova = precios históricos de Bedrock. Antes de usar los costos en reportes, verificar contra la página de precios de Amazon Bedrock (us-east-1) y completar pricing_last_reviewed. Disponibilidad (2026-12-10): esta cuenta puede invocar Claude hasta 4.6 por Converse; Claude 4.7+ (incluidos los 5.5) devuelven 'not available for this account' y quedan fuera de las políticas hasta que AWS los habilite.",
   "pricing_last_reviewed": null,
   "models": {
     "us.anthropic.claude-opus-5-5": {
@@ -36,6 +36,24 @@
       "provider": "amazon",
       "input_per_mtok": "0.035",
       "output_per_mtok": "0.14",
+      "supports_temperature": true
+    },
+    "us.anthropic.claude-opus-4-6-v1": {
+      "provider": "anthropic",
+      "input_per_mtok": "5.50",
+      "output_per_mtok": "27.50",
+      "supports_temperature": true
+    },
+    "us.anthropic.claude-sonnet-4-6": {
+      "provider": "anthropic",
+      "input_per_mtok": "3.30",
+      "output_per_mtok": "16.50",
+      "supports_temperature": true
+    },
+    "us.anthropic.claude-haiku-4-5-20251001-v1:0": {
+      "provider": "anthropic",
+      "input_per_mtok": "1.10",
+      "output_per_mtok": "5.50",
       "supports_temperature": true
     }
   }
