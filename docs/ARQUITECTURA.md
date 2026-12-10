@@ -9,7 +9,9 @@ flowchart LR
         CI[GitHub Actions<br/>evals]
     end
 
-    U -->|API key por equipo| APIGW[API Gateway REST<br/>usage plans por equipo]
+    U -->|login| COG[Cognito<br/>user pool · grupos = equipos]
+    COG -->|JWT firmado| U
+    U -->|Bearer JWT| APIGW[API Gateway REST<br/>autorizador Cognito]
     CI -->|OIDC| APIGW
 
     subgraph Plataforma["Plataforma (AWS SAM)"]
@@ -50,7 +52,7 @@ flowchart LR
 
 ### 1. Model gateway (`src/gateway`)
 - Única puerta hacia Bedrock. Ningún agente llama a Bedrock directo (salvo embeddings).
-- **Equipo = API key**: cada equipo tiene su API key (tag `team`); el gateway deduce el equipo de la key con la que API Gateway autenticó el pedido, nunca del body (ADR-009).
+- **Identidad = JWT de Cognito** (ADR-010): API Gateway valida el access token antes de invocar la Lambda; el gateway toma el equipo del grupo `team-<id>` del usuario y guarda su `sub` en cada registro de uso. Nunca del body.
 - Usa la **Converse API**: misma forma de request/response para Claude y Nova, con tool use y guardrails integrados.
 - **Política de modelos por agente**: modelo primario + cadena de fallback + `max_tokens` + timeout. Fallback ante `ThrottlingException`, `ServiceUnavailableException`, `ModelNotReadyException` o timeout.
 - **Costos**: calcula costo con `usage.inputTokens/outputTokens` × tabla de precios versionada, y lo guarda en `usage` (PK `team#agent`, SK `timestamp`) + métrica EMF `Cost`, dimensiones `Team`, `Agent`, `Model`.

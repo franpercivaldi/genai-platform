@@ -9,7 +9,8 @@ Todo lo que se usa es lo mismo que usaría una empresa en producción sobre AWS.
 | Lenguaje backend | **Python 3.13** en Lambda **arm64** (Graviton) | Ecosistema de IA/evals, boto3 al día con Bedrock; arm64 es más barato |
 | Librerías | **Powertools for AWS Lambda** (logs, métricas EMF, trazas, validación), `boto3`, `pydantic` | Estándar de facto en serverless Python en producción |
 | Gestión de dependencias | **uv** | Rápido, lockfile reproducible |
-| API | **API Gateway REST** con API keys + usage plans | Cuotas y throttling por equipo sin código propio |
+| API | **API Gateway REST** con autorizador de Cognito (JWT) | Valida el token antes de invocar la Lambda; throttling general del stage |
+| Identidad | **Amazon Cognito** (user pool, plan Lite) | Login, JWT firmados, grupos = equipos; 10.000 usuarios activos/mes gratis |
 | Cómputo | **AWS Lambda** | Pago por uso, cero costo en reposo |
 | Datos | **DynamoDB** on-demand (prompts, usage, approvals) | Serverless, sin costo fijo |
 | Documentos | **S3** | Fuente de las políticas para RAG |
@@ -20,7 +21,7 @@ Todo lo que se usa es lo mismo que usaría una empresa en producción sobre AWS.
 | CI/CD | **GitHub Actions** + rol IAM vía **OIDC** | Sin credenciales largas en el repo |
 | Observabilidad | **CloudWatch** (logs, métricas, dashboard, alarmas) + **X-Ray** | Nativo, sin costo fijo relevante |
 | Tests | **pytest** + stubs de boto3 / AWS Emulator | Tests unitarios sin tocar la nube |
-| Fase 3 | **React + TypeScript** (Vite), **Cognito**, S3 + CloudFront | Consola de la plataforma |
+| Fase 3 | **React + TypeScript** (Vite), login con el mismo Cognito, S3 + CloudFront | Consola de la plataforma |
 
 **IDs de modelos**: no se hardcodean en los docs. En la Fase 0 se listan los disponibles en la región elegida (`aws bedrock list-foundation-models`, `aws bedrock list-inference-profiles`) y se definen en `agent.yaml`. Candidatos: un Claude Sonnet o Haiku vigente como primario, Amazon Nova Pro / Lite como fallback y Nova Micro o Haiku como modelo barato para clasificación.
 

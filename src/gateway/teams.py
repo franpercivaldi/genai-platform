@@ -1,49 +1,66 @@
-"""Resuelve a qué equipo pertenece una API key de API Gateway.
+"""Identidad del que llama: usuario y equipo, a partir de los claims del JWT.
 
-Cada equipo tiene su propia API key con el tag `team=<id>`. API Gateway valida la key
-y le pasa a la Lambda solo su ID (`requestContext.identity.apiKeyId`); acá se lee el tag
-para saber a quién atribuir el costo. Así un equipo no puede declararse otro en el body.
+La firma, el vencimiento, el emisor y el scope del token ya los validó el autorizador de
+Cognito en API Gateway (si fallan, la Lambda ni se invoca). Acá solo se aplica la regla de
+negocio: el usuario tiene que pertenecer a exactamente UN grupo de equipo (`team-<id>`).
 """
 
 from __future__ import annotations
 
-import time
+import json
+from dataclasses import dataclass
 
-import boto3
-from botocore.exceptions import ClientError
-
-TEAM_TAG = "team"
-CACHE_TTL_SECONDS = 300  # un cambio de tag tarda como máximo 5 min en verse
+TEAM_GROUP_PREFIX = "team-"
 
 
 class TeamResolutionError(Exception):
-    """La API key no existe o no tiene un equipo asignado."""
+    """El token es válido pero no permite atribuir el pedido a un único equipo."""
 
 
-class TeamResolver:
-    def __init__(self, apigateway_client=None, ttl_seconds: int = CACHE_TTL_SECONDS):
-        self._client = apigateway_client or boto3.client("apigateway")
-        self._ttl = ttl_seconds
-        self._cache: dict[str, tuple[str, float]] = {}
+@dataclass(frozen=True)
+class Caller:
+    team_id: str
+    user_id: str  # claim `sub`: ID estable del usuario en Cognito
+    username: str
 
-    def team_for(self, api_key_id: str | None) -> str:
-        if not api_key_id:
-            raise TeamResolutionError("El pedido no trae API key")
 
-        cached = self._cache.get(api_key_id)
-        if cached and cached[1] > time.monotonic():
-            return cached[0]
+def parse_groups(raw) -> list[str]:
+    """`cognito:groups` llega como lista en el JWT, pero API Gateway (REST) lo aplana a texto.
 
+    Formatos posibles según cómo pase por API Gateway: ["a", "b"], "a,b", "[a b]", '["a","b"]'.
+    """
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        return [str(g).strip() for g in raw if str(g).strip()]
+    text = str(raw).strip()
+    if text.startswith("[") and text.endswith("]"):
         try:
-            key = self._client.get_api_key(apiKey=api_key_id, includeValue=False)
-        except ClientError as exc:
-            if exc.response["Error"]["Code"] == "NotFoundException":
-                raise TeamResolutionError("API key desconocida") from exc
-            raise
+            parsed = json.loads(text)
+            if isinstance(parsed, list):
+                return [str(g).strip() for g in parsed if str(g).strip()]
+        except json.JSONDecodeError:
+            text = text[1:-1]
+    return [g for g in text.replace(",", " ").split() if g]
 
-        team = (key.get("tags") or {}).get(TEAM_TAG)
-        if not team or not key.get("enabled", False):
-            raise TeamResolutionError("La API key no tiene un equipo asignado o está deshabilitada")
 
-        self._cache[api_key_id] = (team, time.monotonic() + self._ttl)
-        return team
+def caller_from_claims(claims: dict | None) -> Caller:
+    if not claims or not claims.get("sub"):
+        raise TeamResolutionError("El pedido no trae una identidad válida")
+
+    teams = [
+        g.removeprefix(TEAM_GROUP_PREFIX)
+        for g in parse_groups(claims.get("cognito:groups"))
+        if g.startswith(TEAM_GROUP_PREFIX) and len(g) > len(TEAM_GROUP_PREFIX)
+    ]
+    if len(teams) != 1:
+        raise TeamResolutionError(
+            "El usuario tiene que pertenecer a exactamente un equipo "
+            f"(grupos team-*); tiene {len(teams)}"
+        )
+
+    return Caller(
+        team_id=teams[0],
+        user_id=claims["sub"],
+        username=claims.get("username") or claims.get("cognito:username") or claims["sub"],
+    )

@@ -28,7 +28,12 @@ class UsageRecorder:
         )
 
     def record(
-        self, team_id: str, agent_id: str, result: GatewayResult, request_id: str | None = None
+        self,
+        team_id: str,
+        agent_id: str,
+        result: GatewayResult,
+        request_id: str | None = None,
+        user_id: str | None = None,
     ) -> dict:
         now = datetime.now(UTC)
         item = {
@@ -38,6 +43,9 @@ class UsageRecorder:
             "sk": f"{now.isoformat()}#{request_id or uuid.uuid4().hex[:8]}",
             "team_id": team_id,
             "agent_id": agent_id,
+            # Quién hizo la llamada (claim `sub` del JWT). No va como dimensión de métrica:
+            # un valor por usuario dispararía la cantidad de métricas (y su costo).
+            "user_id": user_id,
             "model_id": result.model_id,
             "input_tokens": result.input_tokens,
             "output_tokens": result.output_tokens,

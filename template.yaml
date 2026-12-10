@@ -38,65 +38,82 @@ Resources:
     Properties:
       StageName: !Ref Env
       TracingEnabled: true
+      # Freno general de tráfico para todo el stage (antes venía del usage plan de API keys).
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          ThrottlingRateLimit: 10
+          ThrottlingBurstLimit: 20
       Auth:
-        ApiKeyRequired: true
+        # Todas las rutas exigen un access token (JWT) de Cognito salvo que digan lo contrario.
+        # API Gateway valida firma, vencimiento, emisor y scope ANTES de invocar la Lambda.
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !GetAtt UserPool.Arn
+            Identity:
+              Header: Authorization
 
-  # Un usage plan; los límites se aplican POR API KEY (cada equipo tiene los suyos).
-  StandardUsagePlan:
-    Type: AWS::ApiGateway::UsagePlan
+  # ---------- Identidad (Cognito): usuarios, equipos (grupos) y emisión de JWT ----------
+  UserPool:
+    Type: AWS::Cognito::UserPool
     Properties:
-      UsagePlanName: !Sub genai-platform-${Env}-standard
-      Description: Límites por equipo (cada equipo tiene su propia API key)
-      ApiStages:
-        - ApiId: !Ref PlatformApi
-          Stage: !Ref PlatformApi.Stage
-      Throttle:
-        RateLimit: 5
-        BurstLimit: 10
-      Quota:
-        Limit: 5000
-        Period: MONTH
-      Tags:
-        - { Key: project, Value: genai-platform }
-        - { Key: env, Value: !Ref Env }
+      UserPoolName: !Sub genai-platform-${Env}
+      UserPoolTier: LITE  # 10.000 usuarios activos/mes gratis
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true  # sin alta pública: los usuarios los crea un admin
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 1
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - { Name: admin_only, Priority: 1 }
+      MfaConfiguration: "OFF"
+      UserPoolTags:
+        project: genai-platform
+        env: !Ref Env
 
-  # Una API key por equipo. El tag `team` es lo que usa el gateway para atribuir costos.
-  # Alta de un equipo nuevo = copiar este par de recursos (key + asociación al plan).
-  SoporteApiKey:
-    Type: AWS::ApiGateway::ApiKey
+  # Cliente público (sin secreto): lo usan la CLI y, en la Fase 3, la consola web.
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
     Properties:
-      Name: !Sub genai-platform-${Env}-soporte
+      ClientName: !Sub genai-platform-${Env}-cli
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH  # CLI (la contraseña viaja por TLS a Cognito)
+        - ALLOW_USER_SRP_AUTH       # consola web (la contraseña nunca sale del navegador)
+        - ALLOW_REFRESH_TOKEN_AUTH
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 1
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+      PreventUserExistenceErrors: ENABLED  # no revela si un usuario existe
+      EnableTokenRevocation: true
+
+  # Un grupo por equipo. El gateway toma el equipo del claim `cognito:groups`.
+  # Alta de un equipo nuevo = agregar un grupo `team-<id>`.
+  TeamSoporteGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      UserPoolId: !Ref UserPool
+      GroupName: team-soporte
       Description: Equipo de soporte (agente soporte_fintech)
-      Enabled: true
-      Tags:
-        - { Key: team, Value: soporte }
-        - { Key: project, Value: genai-platform }
-        - { Key: env, Value: !Ref Env }
 
-  SoporteUsagePlanKey:
-    Type: AWS::ApiGateway::UsagePlanKey
+  TeamDemoGroup:
+    Type: AWS::Cognito::UserPoolGroup
     Properties:
-      KeyId: !Ref SoporteApiKey
-      KeyType: API_KEY
-      UsagePlanId: !Ref StandardUsagePlan
-
-  DemoApiKey:
-    Type: AWS::ApiGateway::ApiKey
-    Properties:
-      Name: !Sub genai-platform-${Env}-demo
-      Description: Pruebas manuales y CLI (scripts/chat.sh)
-      Enabled: true
-      Tags:
-        - { Key: team, Value: demo }
-        - { Key: project, Value: genai-platform }
-        - { Key: env, Value: !Ref Env }
-
-  DemoUsagePlanKey:
-    Type: AWS::ApiGateway::UsagePlanKey
-    Properties:
-      KeyId: !Ref DemoApiKey
-      KeyType: API_KEY
-      UsagePlanId: !Ref StandardUsagePlan
+      UserPoolId: !Ref UserPool
+      GroupName: team-demo
+      Description: Pruebas manuales y CLI
 
   # ---------- Lambdas ----------
   HealthFunction:
@@ -113,7 +130,7 @@ Resources:
             Path: /v1/health
             Method: get
             Auth:
-              ApiKeyRequired: false
+              Authorizer: NONE  # público a propósito
 
   GatewayFunction:
     Type: AWS::Serverless::Function
@@ -138,10 +155,6 @@ Resources:
                 # ...y el modelo base en cualquier región a la que el perfil pueda rutear.
                 - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.*
                 - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/amazon.nova-*
-            - Sid: ReadApiKeyTeamTags
-              Effect: Allow
-              Action: apigateway:GET
-              Resource: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/apikeys/*
       Events:
         Chat:
           Type: Api
@@ -149,6 +162,11 @@ Resources:
             RestApiId: !Ref PlatformApi
             Path: /v1/chat
             Method: post
+            Auth:
+              Authorizer: CognitoAuthorizer
+              # Exige ACCESS token (no ID token): el scope solo viene en el access token.
+              AuthorizationScopes:
+                - aws.cognito.signin.user.admin
 
   # ---------- Datos (DynamoDB on-demand: sin costo en reposo) ----------
   PromptsTable:
@@ -205,6 +223,12 @@ Resources:
         - { Key: env, Value: !Ref Env }
 
 Outputs:
+  UserPoolId:
+    Description: User pool de Cognito (usuarios y equipos)
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Description: App client público para obtener tokens (no es un secreto)
+    Value: !Ref UserPoolClient
   ApiUrl:
     Description: URL base de la API
     Value: !Sub https://${PlatformApi}.execute-api.${AWS::Region}.amazonaws.com/${Env}

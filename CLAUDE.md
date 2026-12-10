@@ -48,5 +48,7 @@ sam validate --lint          # validar template (samconfig ya fija perfil genai-
 sam build && sam local invoke HealthFunction   # prueba local de una Lambda (requiere Docker)
 uv run python -m evals.run --agent soporte_fintech   # evals (usa Bedrock real: cuesta)
 sam deploy                   # dev (entorno "default" de samconfig). SOLO con OK de Francisco
-scripts/chat.sh "mensaje" [economy|standard|premium]   # probar el gateway desplegado (cuesta centavos)
+scripts/crear_usuario.sh <usuario> <equipo>   # alta de usuario en Cognito (pide la contraseña; la corre Francisco)
+scripts/login.sh <usuario>   # login: guarda el access token en ~/.genai-platform/ y muestra sus claims
+scripts/chat.sh "mensaje" [economy|standard|premium]   # probar el gateway desplegado con el token (cuesta centavos)
 ```

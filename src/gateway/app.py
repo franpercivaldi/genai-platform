@@ -1,7 +1,8 @@
 """Lambda del model gateway: POST /v1/chat.
 
-El equipo NO viaja en el body: se deduce de la API key con la que API Gateway autenticó
-el pedido (ver `gateway.teams`). Así un equipo no puede cargarle costos a otro.
+Autenticación: JWT de Cognito validado por API Gateway (ADR-010). El equipo y el usuario
+salen de los claims del token (ver `gateway.teams`), nunca del body: así nadie puede
+cargarle costos a otro equipo y cada llamada queda atribuida a una persona.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from gateway.catalog import UnknownPolicyError, get_policy
 from gateway.router import GatewayError, ModelRouter
-from gateway.teams import TeamResolutionError, TeamResolver
+from gateway.teams import TeamResolutionError, caller_from_claims
 from gateway.usage import UsageRecorder
 
 logger = Logger()
@@ -24,7 +25,6 @@ app = APIGatewayRestResolver()
 
 _router: ModelRouter | None = None
 _recorder: UsageRecorder | None = None
-_teams: TeamResolver | None = None
 
 
 def get_router() -> ModelRouter:
@@ -39,13 +39,6 @@ def get_recorder() -> UsageRecorder:
     if _recorder is None:
         _recorder = UsageRecorder()
     return _recorder
-
-
-def get_teams() -> TeamResolver:
-    global _teams
-    if _teams is None:  # el caché de key -> equipo vive mientras viva el contenedor
-        _teams = TeamResolver()
-    return _teams
 
 
 class ChatMessage(BaseModel):
@@ -66,9 +59,9 @@ class ChatRequest(BaseModel):
 @app.post("/v1/chat")
 @tracer.capture_method
 def chat():
-    api_key_id = app.current_event.request_context.identity.api_key_id
+    claims = app.current_event.request_context.authorizer.claims
     try:
-        team_id = get_teams().team_for(api_key_id)
+        caller = caller_from_claims(claims)
     except TeamResolutionError as exc:
         logger.warning("Pedido rechazado: sin equipo", reason=str(exc))
         raise ForbiddenError(str(exc)) from exc
@@ -83,7 +76,9 @@ def chat():
     except UnknownPolicyError as exc:
         raise BadRequestError(f"Política desconocida: {req.policy}") from exc
 
-    logger.append_keys(team_id=team_id, agent_id=req.agent_id, policy=policy.name)
+    logger.append_keys(
+        team_id=caller.team_id, user=caller.username, agent_id=req.agent_id, policy=policy.name
+    )
     messages = [{"role": m.role, "content": [{"text": m.content}]} for m in req.messages]
 
     try:
@@ -104,7 +99,11 @@ def chat():
         )
 
     get_recorder().record(
-        team_id, req.agent_id, result, request_id=app.lambda_context.aws_request_id
+        caller.team_id,
+        req.agent_id,
+        result,
+        request_id=app.lambda_context.aws_request_id,
+        user_id=caller.user_id,
     )
     logger.info(
         "Llamada completada",
@@ -114,7 +113,8 @@ def chat():
     )
 
     return {
-        "team_id": team_id,
+        "team_id": caller.team_id,
+        "user": caller.username,
         "agent_id": req.agent_id,
         "text": result.text,
         "model_id": result.model_id,
