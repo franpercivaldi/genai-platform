@@ -50,6 +50,7 @@ flowchart LR
 
 ### 1. Model gateway (`src/gateway`)
 - Única puerta hacia Bedrock. Ningún agente llama a Bedrock directo (salvo embeddings).
+- **Equipo = API key**: cada equipo tiene su API key (tag `team`); el gateway deduce el equipo de la key con la que API Gateway autenticó el pedido, nunca del body (ADR-009).
 - Usa la **Converse API**: misma forma de request/response para Claude y Nova, con tool use y guardrails integrados.
 - **Política de modelos por agente**: modelo primario + cadena de fallback + `max_tokens` + timeout. Fallback ante `ThrottlingException`, `ServiceUnavailableException`, `ModelNotReadyException` o timeout.
 - **Costos**: calcula costo con `usage.inputTokens/outputTokens` × tabla de precios versionada, y lo guarda en `usage` (PK `team#agent`, SK `timestamp`) + métrica EMF `Cost`, dimensiones `Team`, `Agent`, `Model`.

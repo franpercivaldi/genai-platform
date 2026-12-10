@@ -35,7 +35,7 @@ Tener, en 2 semanas, un repo público que demuestre una **plataforma GenAI gober
 - [x] Cadena de fallback configurable por agente (p. ej. Claude → Nova Pro → Nova Lite) ante throttling, errores 5xx o timeout; uso de *cross-region inference profiles*.
 - [x] Registro por llamada en DynamoDB (`usage`): equipo, agente, modelo, tokens in/out, latencia, costo estimado, si hubo fallback.
 - [ ] Métricas en CloudWatch (EMF vía Powertools): costo y tokens por equipo/agente; dashboard.
-- [ ] API keys + usage plans de API Gateway por equipo (cuotas y throttling por equipo).
+- [x] API keys por equipo con usage plan (cuotas y throttling por key = por equipo); el equipo se deduce de la key (ADR-009).
 - [x] Tabla de precios por modelo versionada en el repo (fuente: página de precios de Bedrock).
 
 **2. Registro de prompts**

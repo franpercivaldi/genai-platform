@@ -1,7 +1,7 @@
 """Lambda del model gateway: POST /v1/chat.
 
-Por ahora `team_id` viaja en el body. Siguiente paso: derivarlo de la API key
-(`requestContext.identity.apiKeyId`) para que un equipo no pueda cargarle costos a otro.
+El equipo NO viaja en el body: se deduce de la API key con la que API Gateway autenticó
+el pedido (ver `gateway.teams`). Así un equipo no puede cargarle costos a otro.
 """
 
 from __future__ import annotations
@@ -10,11 +10,12 @@ from typing import Literal
 
 from aws_lambda_powertools import Logger, Tracer
 from aws_lambda_powertools.event_handler import APIGatewayRestResolver, Response, content_types
-from aws_lambda_powertools.event_handler.exceptions import BadRequestError
+from aws_lambda_powertools.event_handler.exceptions import BadRequestError, ForbiddenError
 from pydantic import BaseModel, Field, ValidationError
 
 from gateway.catalog import UnknownPolicyError, get_policy
 from gateway.router import GatewayError, ModelRouter
+from gateway.teams import TeamResolutionError, TeamResolver
 from gateway.usage import UsageRecorder
 
 logger = Logger()
@@ -23,6 +24,7 @@ app = APIGatewayRestResolver()
 
 _router: ModelRouter | None = None
 _recorder: UsageRecorder | None = None
+_teams: TeamResolver | None = None
 
 
 def get_router() -> ModelRouter:
@@ -39,13 +41,20 @@ def get_recorder() -> UsageRecorder:
     return _recorder
 
 
+def get_teams() -> TeamResolver:
+    global _teams
+    if _teams is None:  # el caché de key -> equipo vive mientras viva el contenedor
+        _teams = TeamResolver()
+    return _teams
+
+
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1)
 
 
 class ChatRequest(BaseModel):
-    team_id: str = Field(min_length=1, max_length=64)
+    # Campos desconocidos (p. ej. un `team_id` viejo en el body) se ignoran.
     agent_id: str = Field(min_length=1, max_length=64)
     policy: str = "standard"
     messages: list[ChatMessage] = Field(min_length=1)
@@ -57,6 +66,13 @@ class ChatRequest(BaseModel):
 @app.post("/v1/chat")
 @tracer.capture_method
 def chat():
+    api_key_id = app.current_event.request_context.identity.api_key_id
+    try:
+        team_id = get_teams().team_for(api_key_id)
+    except TeamResolutionError as exc:
+        logger.warning("Pedido rechazado: sin equipo", reason=str(exc))
+        raise ForbiddenError(str(exc)) from exc
+
     try:
         req = ChatRequest.model_validate(app.current_event.json_body or {})
     except ValidationError as exc:
@@ -67,7 +83,7 @@ def chat():
     except UnknownPolicyError as exc:
         raise BadRequestError(f"Política desconocida: {req.policy}") from exc
 
-    logger.append_keys(team_id=req.team_id, agent_id=req.agent_id, policy=policy.name)
+    logger.append_keys(team_id=team_id, agent_id=req.agent_id, policy=policy.name)
     messages = [{"role": m.role, "content": [{"text": m.content}]} for m in req.messages]
 
     try:
@@ -88,7 +104,7 @@ def chat():
         )
 
     get_recorder().record(
-        req.team_id, req.agent_id, result, request_id=app.lambda_context.aws_request_id
+        team_id, req.agent_id, result, request_id=app.lambda_context.aws_request_id
     )
     logger.info(
         "Llamada completada",
@@ -98,6 +114,8 @@ def chat():
     )
 
     return {
+        "team_id": team_id,
+        "agent_id": req.agent_id,
         "text": result.text,
         "model_id": result.model_id,
         "stop_reason": result.stop_reason,

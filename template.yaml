@@ -40,15 +40,63 @@ Resources:
       TracingEnabled: true
       Auth:
         ApiKeyRequired: true
-        UsagePlan:
-          CreateUsagePlan: PER_API
-          UsagePlanName: !Sub genai-platform-${Env}-default
-          Throttle:
-            RateLimit: 5
-            BurstLimit: 10
-          Quota:
-            Limit: 5000
-            Period: MONTH
+
+  # Un usage plan; los límites se aplican POR API KEY (cada equipo tiene los suyos).
+  StandardUsagePlan:
+    Type: AWS::ApiGateway::UsagePlan
+    Properties:
+      UsagePlanName: !Sub genai-platform-${Env}-standard
+      Description: Límites por equipo (cada equipo tiene su propia API key)
+      ApiStages:
+        - ApiId: !Ref PlatformApi
+          Stage: !Ref PlatformApi.Stage
+      Throttle:
+        RateLimit: 5
+        BurstLimit: 10
+      Quota:
+        Limit: 5000
+        Period: MONTH
+      Tags:
+        - { Key: project, Value: genai-platform }
+        - { Key: env, Value: !Ref Env }
+
+  # Una API key por equipo. El tag `team` es lo que usa el gateway para atribuir costos.
+  # Alta de un equipo nuevo = copiar este par de recursos (key + asociación al plan).
+  SoporteApiKey:
+    Type: AWS::ApiGateway::ApiKey
+    Properties:
+      Name: !Sub genai-platform-${Env}-soporte
+      Description: Equipo de soporte (agente soporte_fintech)
+      Enabled: true
+      Tags:
+        - { Key: team, Value: soporte }
+        - { Key: project, Value: genai-platform }
+        - { Key: env, Value: !Ref Env }
+
+  SoporteUsagePlanKey:
+    Type: AWS::ApiGateway::UsagePlanKey
+    Properties:
+      KeyId: !Ref SoporteApiKey
+      KeyType: API_KEY
+      UsagePlanId: !Ref StandardUsagePlan
+
+  DemoApiKey:
+    Type: AWS::ApiGateway::ApiKey
+    Properties:
+      Name: !Sub genai-platform-${Env}-demo
+      Description: Pruebas manuales y CLI (scripts/chat.sh)
+      Enabled: true
+      Tags:
+        - { Key: team, Value: demo }
+        - { Key: project, Value: genai-platform }
+        - { Key: env, Value: !Ref Env }
+
+  DemoUsagePlanKey:
+    Type: AWS::ApiGateway::UsagePlanKey
+    Properties:
+      KeyId: !Ref DemoApiKey
+      KeyType: API_KEY
+      UsagePlanId: !Ref StandardUsagePlan
 
   # ---------- Lambdas ----------
   HealthFunction:
@@ -90,6 +138,10 @@ Resources:
                 # ...y el modelo base en cualquier región a la que el perfil pueda rutear.
                 - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.*
                 - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/amazon.nova-*
+            - Sid: ReadApiKeyTeamTags
+              Effect: Allow
+              Action: apigateway:GET
+              Resource: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/apikeys/*
       Events:
         Chat:
           Type: Api

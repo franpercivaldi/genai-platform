@@ -57,3 +57,10 @@ Formato corto: contexto → decisión → alternativas → consecuencias. Estado
 - **Contexto:** Amplify se relanzó (nov-2026) con backend propio en Postgres y planes fijos; el backend de esta plataforma ya existe.
 - **Decisión:** preferir S3 + CloudFront en la misma IaC; Amplify Hosting (plan gratis) como alternativa si se quieren previews por branch sin esfuerzo.
 - **Consecuencias:** se decide al arrancar la Fase 3.
+
+## ADR-009 — El equipo se deduce de la API key (tag `team`), no del body
+- **Estado:** aceptada (2026-12-10)
+- **Contexto:** El costo se atribuye por equipo. Si el equipo viaja en el body, cualquiera con una key válida puede cargarle su gasto a otro equipo, y los reportes de costo dejan de ser confiables.
+- **Decisión:** una API key de API Gateway por equipo, con el tag `team=<id>`, definida en `template.yaml`. API Gateway valida la key y pasa su ID a la Lambda (`requestContext.identity.apiKeyId`); el gateway lee el tag con `apigateway:GetApiKey` (permiso de solo lectura sobre `/apikeys/*`) y lo cachea 5 min por contenedor. Sin key, key desconocida, deshabilitada o sin tag → 403 antes de llamar a un modelo. Si el body trae `team_id`, se ignora.
+- **Alternativas:** tabla DynamoDB `api_key_id → team` (otra fuente de verdad que sincronizar); variable de entorno con el mapeo (requiere redeploy de la Lambda al sumar un equipo); autorizador Lambda o Cognito/JWT con claim de equipo (lo correcto con usuarios finales y SSO, demasiado para el MVP).
+- **Consecuencias:** alta de equipo = agregar key + asociación al usage plan en el template. Los límites del usage plan (rate y cuota mensual) aplican por key, o sea por equipo. Cambiar el tag de una key tarda hasta 5 min en verse. Las API keys de API Gateway sirven para identificar y limitar, no como autenticación fuerte: para usuarios reales, pasar a JWT.
