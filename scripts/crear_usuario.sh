@@ -24,6 +24,11 @@ read -rs PASSWORD; echo
 echo "Repetila:"
 read -rs PASSWORD2; echo
 [[ "$PASSWORD" == "$PASSWORD2" ]] || { echo "No coinciden" >&2; exit 1; }
+# Misma política que el user pool (template.yaml): validar acá da un error claro antes de llamar a AWS.
+if (( ${#PASSWORD} < 12 )) || [[ ! "$PASSWORD" =~ [A-Z] || ! "$PASSWORD" =~ [a-z] || ! "$PASSWORD" =~ [0-9] ]]; then
+  echo "La contraseña no cumple la política: mínimo 12 caracteres, con mayúscula, minúscula y número (tenía ${#PASSWORD})" >&2
+  exit 1
+fi
 
 # Idempotente: si un intento anterior falló a mitad de camino, el usuario ya existe y se reutiliza.
 if ! aws cognito-idp admin-get-user --user-pool-id "$POOL" --username "$USERNAME" >/dev/null 2>&1; then
