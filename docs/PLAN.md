@@ -40,9 +40,9 @@ Tener, en 2 semanas, un repo público que demuestre una **plataforma GenAI gober
 - [x] Tabla de precios por modelo versionada en el repo (fuente: página de precios de Bedrock).
 
 **2. Registro de prompts**
-- [ ] Tabla `prompts`: PK `prompt_id`, SK `version` (inmutable), con hash, autor, fecha, modelo sugerido y variables.
-- [ ] Alias (`prod`, `staging`) como puntero a una versión; **rollback = mover el alias** (escritura condicional).
-- [ ] Endpoints: crear versión, listar, promover alias, rollback. El gateway resuelve `prompt_id@alias` al ejecutar.
+- [x] Tabla `prompts`: PK `prompt_id`, SK `version` (inmutable), con hash, autor, fecha, modelo sugerido y variables.
+- [x] Alias (`prod`, `staging`) como puntero a una versión; **rollback = mover el alias** (escritura condicional).
+- [x] Endpoints: crear versión, listar, promover alias, rollback. El gateway resuelve `prompt_id@alias` al ejecutar.
 
 **3. Infra base con SAM**
 - [ ] `template.yaml` con API, Lambdas, tablas DynamoDB (on-demand), bucket S3, índice S3 Vectors, Guardrail, alarmas.

@@ -3,13 +3,13 @@
 import json
 from decimal import Decimal
 
-import boto3
 import pytest
-from moto import mock_aws
 
+from conftest import make_table
 from gateway import app as gateway_app
 from gateway.router import Attempt, GatewayError, GatewayResult
 from gateway.usage import UsageRecorder
+from prompts.registry import PromptRegistry
 
 
 class FakeRouter:
@@ -61,29 +61,21 @@ def api_event(body: dict, claims: dict | None = SOPORTE) -> dict:
 
 
 @pytest.fixture
-def usage_table():
-    with mock_aws():
-        ddb = boto3.resource("dynamodb", region_name="us-east-1")
-        table = ddb.create_table(
-            TableName="usage-test",
-            BillingMode="PAY_PER_REQUEST",
-            KeySchema=[
-                {"AttributeName": "pk", "KeyType": "HASH"},
-                {"AttributeName": "sk", "KeyType": "RANGE"},
-            ],
-            AttributeDefinitions=[
-                {"AttributeName": "pk", "AttributeType": "S"},
-                {"AttributeName": "sk", "AttributeType": "S"},
-            ],
-        )
-        yield table
+def usage_table(aws):
+    return make_table("usage-test")
 
 
 @pytest.fixture
-def wire(monkeypatch, usage_table):
+def registry(prompts_table):
+    return PromptRegistry(table=prompts_table)
+
+
+@pytest.fixture
+def wire(monkeypatch, usage_table, registry):
     def _wire(router):
         monkeypatch.setattr(gateway_app, "_router", router)
         monkeypatch.setattr(gateway_app, "_recorder", UsageRecorder(table=usage_table))
+        monkeypatch.setattr(gateway_app, "_prompts", registry)
 
     return _wire
 
@@ -173,3 +165,94 @@ def test_request_without_single_team_is_403(wire, usage_table, lambda_context, c
     assert response["statusCode"] == 403
     assert router.calls == []  # no se llamó a ningún modelo
     assert usage_table.scan()["Items"] == []
+
+
+# ---------- prompts versionados ----------
+
+TEMPLATE = "Sos el asistente de {{banco}}. Respondé en {{idioma}}."
+VARS = {"banco": "Banco Demo", "idioma": "español"}
+
+
+def publish_and_promote(registry, template=TEMPLATE, team="soporte", **kwargs):
+    version, _ = registry.create_version(
+        "soporte_base", template, team_id=team, author="ana", **kwargs
+    )
+    registry.set_alias("soporte_base", "prod", version["version"], team_id=team, author="ana")
+    return version
+
+
+def test_chat_with_prompt_renders_system_and_records_version(
+    wire, usage_table, registry, lambda_context
+):
+    publish_and_promote(registry, model_policy="economy")
+    router = FakeRouter(result=RESULT)
+    wire(router)
+    body = {k: v for k, v in BODY.items() if k != "policy"}
+
+    response = gateway_app.handler(
+        api_event({**body, "prompt": "soporte_base@prod", "variables": VARS}), lambda_context
+    )
+
+    assert response["statusCode"] == 200
+    payload = json.loads(response["body"])
+    assert payload["prompt"] == {"id": "soporte_base", "version": 1}
+    assert payload["policy"] == "economy"  # la sugerida por el prompt
+    policy, _, kwargs = router.calls[0]
+    assert policy.name == "economy"
+    assert kwargs["system"] == "Sos el asistente de Banco Demo. Respondé en español."
+    item = usage_table.scan()["Items"][0]
+    assert (item["prompt_id"], item["prompt_version"]) == ("soporte_base", 1)
+
+
+def test_explicit_policy_wins_over_prompt_suggestion(wire, registry, lambda_context):
+    publish_and_promote(registry, model_policy="economy")
+    router = FakeRouter(result=RESULT)
+    wire(router)
+
+    gateway_app.handler(
+        api_event({**BODY, "policy": "standard", "prompt": "soporte_base", "variables": VARS}),
+        lambda_context,
+    )
+
+    assert router.calls[0][0].name == "standard"
+
+
+def test_chat_without_prompt_records_none(wire, usage_table, lambda_context):
+    wire(FakeRouter(result=RESULT))
+    gateway_app.handler(api_event(BODY), lambda_context)
+    assert usage_table.scan()["Items"][0]["prompt_id"] is None
+
+
+@pytest.mark.parametrize(
+    ("extra", "status"),
+    [
+        ({"prompt": "soporte_base", "variables": {"banco": "x"}}, 400),  # falta una variable
+        ({"prompt": "soporte_base", "variables": VARS, "system": "otro"}, 400),  # ambos
+        ({"variables": VARS}, 400),  # variables sin prompt
+        ({"prompt": "no_existe", "variables": VARS}, 404),
+        ({"prompt": "soporte_base@staging", "variables": VARS}, 404),  # alias inexistente
+        ({"prompt": "Mal Id", "variables": VARS}, 400),
+    ],
+)
+def test_prompt_errors_do_not_call_model(wire, registry, lambda_context, extra, status):
+    publish_and_promote(registry)
+    router = FakeRouter(result=RESULT)
+    wire(router)
+
+    response = gateway_app.handler(api_event({**BODY, **extra}), lambda_context)
+
+    assert response["statusCode"] == status
+    assert router.calls == []
+
+
+def test_cannot_use_other_teams_prompt(wire, registry, lambda_context):
+    publish_and_promote(registry, team="demo")
+    router = FakeRouter(result=RESULT)
+    wire(router)
+
+    response = gateway_app.handler(
+        api_event({**BODY, "prompt": "soporte_base", "variables": VARS}), lambda_context
+    )
+
+    assert response["statusCode"] == 404
+    assert router.calls == []

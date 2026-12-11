@@ -51,4 +51,5 @@ sam deploy                   # dev (entorno "default" de samconfig). SOLO con OK
 scripts/crear_usuario.sh <usuario> <equipo>   # alta de usuario en Cognito (pide la contraseña; la corre Francisco)
 scripts/login.sh <usuario>   # login: guarda el access token en ~/.genai-platform/ y muestra sus claims
 scripts/chat.sh "mensaje" [economy|standard|premium]   # probar el gateway desplegado con el token (cuesta centavos)
+scripts/api.sh GET /v1/prompts/<id>   # cualquier ruta de la API con el token (ej.: publicar/promover prompts)
 ```

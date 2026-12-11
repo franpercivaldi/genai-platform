@@ -142,6 +142,8 @@ Resources:
       Policies:
         - DynamoDBWritePolicy:
             TableName: !Ref UsageTable
+        - DynamoDBReadPolicy:  # resuelve prompt@alias al ejecutar; no puede modificar prompts
+            TableName: !Ref PromptsTable
         - Statement:
             - Sid: InvokeBedrockModels
               Effect: Allow
@@ -167,6 +169,65 @@ Resources:
               # Exige ACCESS token (no ID token): el scope solo viene en el access token.
               AuthorizationScopes:
                 - aws.cognito.signin.user.admin
+
+  # Registro de prompts versionado (ADR-011). Cada ruta se declara explícita: una ruta que no
+  # está acá la rechaza API Gateway sin invocar la Lambda.
+  PromptsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: prompts.app.handler
+      Description: Registro de prompts (versiones inmutables, alias, rollback)
+      MemorySize: 256
+      Policies:
+        - DynamoDBCrudPolicy:  # incluye ConditionCheckItem, que usan las transacciones
+            TableName: !Ref PromptsTable
+      Events:
+        CreateVersion:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PlatformApi
+            Path: /v1/prompts/{prompt_id}/versions
+            Method: post
+            Auth:
+              Authorizer: CognitoAuthorizer
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        Describe:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PlatformApi
+            Path: /v1/prompts/{prompt_id}
+            Method: get
+            Auth:
+              Authorizer: CognitoAuthorizer
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        GetVersion:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PlatformApi
+            Path: /v1/prompts/{prompt_id}/versions/{version}
+            Method: get
+            Auth:
+              Authorizer: CognitoAuthorizer
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        SetAlias:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PlatformApi
+            Path: /v1/prompts/{prompt_id}/aliases/{alias}
+            Method: put
+            Auth:
+              Authorizer: CognitoAuthorizer
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        Rollback:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PlatformApi
+            Path: /v1/prompts/{prompt_id}/aliases/{alias}/rollback
+            Method: post
+            Auth:
+              Authorizer: CognitoAuthorizer
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
 
   # ---------- Datos (DynamoDB on-demand: sin costo en reposo) ----------
   PromptsTable:

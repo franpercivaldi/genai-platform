@@ -58,10 +58,12 @@ flowchart LR
 - **Costos**: calcula costo con `usage.inputTokens/outputTokens` × tabla de precios versionada, y lo guarda en `usage` (PK `team#agent`, SK `timestamp`) + métrica EMF `Cost`, dimensiones `Team`, `Agent`, `Model`.
 - **Atribución "nativa" opcional**: *application inference profiles* de Bedrock con tags por equipo para ver el costo en Cost Explorer (se evalúa en Fase 1).
 
-### 2. Prompt registry (`src/prompts`)
-- Versiones inmutables (`prompt_id` + `version`) con hash de contenido.
-- Alias `prod` / `staging` apuntan a una versión; promover o hacer rollback es una escritura condicional sobre el alias (no se reescribe historia).
-- Cada llamada del gateway registra qué `prompt_id@version` usó → trazabilidad entre calidad, costo y versión de prompt.
+### 2. Prompt registry (`src/prompts`) — ADR-011
+- Versiones **inmutables** y numeradas (`prompt_id` + `version`) con hash SHA-256 del contenido; publicar lo mismo dos veces no crea otra versión.
+- Alias `prod` / `staging` apuntan a una versión; promover o hacer rollback es una **transacción condicional** sobre el alias (409 si alguien lo movió antes) y queda en un historial que solo se agrega (no se reescribe historia).
+- Cada prompt es del **equipo** que lo creó (los demás reciben 404).
+- El gateway resuelve `prompt: "id@prod"` + `variables` al ejecutar (render en una sola pasada) y registra qué `prompt_id@version` usó → trazabilidad entre calidad, costo y versión de prompt.
+- API: `POST /v1/prompts/{id}/versions`, `GET /v1/prompts/{id}`, `GET /v1/prompts/{id}/versions/{n}`, `PUT /v1/prompts/{id}/aliases/{alias}`, `POST /v1/prompts/{id}/aliases/{alias}/rollback`.
 
 ### 3. Agent runtime (`src/agents`)
 - Loop propio de tool use sobre el gateway (sin framework), configurado por `agent.yaml`.

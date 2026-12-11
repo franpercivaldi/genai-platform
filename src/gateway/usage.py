@@ -34,6 +34,7 @@ class UsageRecorder:
         result: GatewayResult,
         request_id: str | None = None,
         user_id: str | None = None,
+        prompt: dict | None = None,
     ) -> dict:
         now = datetime.now(UTC)
         item = {
@@ -46,6 +47,10 @@ class UsageRecorder:
             # Quién hizo la llamada (claim `sub` del JWT). No va como dimensión de métrica:
             # un valor por usuario dispararía la cantidad de métricas (y su costo).
             "user_id": user_id,
+            # Qué versión de prompt se usó (None si se mandó `system` a mano): permite cruzar
+            # costo y calidad por versión, y saber qué cambió cuando algo empeora.
+            "prompt_id": prompt["id"] if prompt else None,
+            "prompt_version": prompt["version"] if prompt else None,
             "model_id": result.model_id,
             "input_tokens": result.input_tokens,
             "output_tokens": result.output_tokens,
