@@ -17,9 +17,13 @@ echo "Contraseña de ${USERNAME}:"
 read -rs PASSWORD; echo
 
 # Pasos 1-3 del flujo: usuario + contraseña -> Cognito -> tokens firmados.
-TOKEN=$(PW="$PASSWORD" U="$USERNAME" CID="$CLIENT_ID" python3 -c 'import json,os; print(json.dumps({"AuthFlow": "USER_PASSWORD_AUTH", "ClientId": os.environ["CID"], "AuthParameters": {"USERNAME": os.environ["U"], "PASSWORD": os.environ["PW"]}}))' \
-  | aws cognito-idp initiate-auth --cli-input-json file:///dev/stdin \
-      --query AuthenticationResult.AccessToken --output text)
+# El JSON con la contraseña va a un archivo temporal privado (600, se borra al salir): el AWS CLI
+# no puede leer --cli-input-json desde un pipe, y como argumento se vería en la lista de procesos.
+REQ=$(mktemp); trap 'rm -f "$REQ"' EXIT
+PW="$PASSWORD" U="$USERNAME" CID="$CLIENT_ID" python3 -c 'import json,os; print(json.dumps({"AuthFlow": "USER_PASSWORD_AUTH", "ClientId": os.environ["CID"], "AuthParameters": {"USERNAME": os.environ["U"], "PASSWORD": os.environ["PW"]}}))' > "$REQ"
+TOKEN=$(aws cognito-idp initiate-auth --cli-input-json "file://$REQ" \
+  --query AuthenticationResult.AccessToken --output text)
+rm -f "$REQ"
 
 mkdir -p "$(dirname "$TOKEN_FILE")"
 ( umask 077; printf '%s' "$TOKEN" > "$TOKEN_FILE" )

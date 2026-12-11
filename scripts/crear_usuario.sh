@@ -25,11 +25,18 @@ echo "Repetila:"
 read -rs PASSWORD2; echo
 [[ "$PASSWORD" == "$PASSWORD2" ]] || { echo "No coinciden" >&2; exit 1; }
 
-aws cognito-idp admin-create-user --user-pool-id "$POOL" --username "$USERNAME" \
-  --message-action SUPPRESS >/dev/null
-# La contraseña va por stdin (JSON), no como argumento: así no aparece en la lista de procesos.
-PW="$PASSWORD" POOL="$POOL" U="$USERNAME" python3 -c 'import json,os; print(json.dumps({"UserPoolId": os.environ["POOL"], "Username": os.environ["U"], "Password": os.environ["PW"], "Permanent": True}))' \
-  | aws cognito-idp admin-set-user-password --cli-input-json file:///dev/stdin
+# Idempotente: si un intento anterior falló a mitad de camino, el usuario ya existe y se reutiliza.
+if ! aws cognito-idp admin-get-user --user-pool-id "$POOL" --username "$USERNAME" >/dev/null 2>&1; then
+  aws cognito-idp admin-create-user --user-pool-id "$POOL" --username "$USERNAME" \
+    --message-action SUPPRESS >/dev/null
+fi
+# La contraseña va en un JSON temporal privado (mktemp crea el archivo con permisos 600 y se borra
+# al salir), no como argumento: así no aparece en la lista de procesos. El AWS CLI no puede leer
+# --cli-input-json desde un pipe (file:///dev/stdin), por eso un archivo.
+REQ=$(mktemp); trap 'rm -f "$REQ"' EXIT
+PW="$PASSWORD" POOL="$POOL" U="$USERNAME" python3 -c 'import json,os; print(json.dumps({"UserPoolId": os.environ["POOL"], "Username": os.environ["U"], "Password": os.environ["PW"], "Permanent": True}))' > "$REQ"
+aws cognito-idp admin-set-user-password --cli-input-json "file://$REQ"
+rm -f "$REQ"
 aws cognito-idp admin-add-user-to-group --user-pool-id "$POOL" --username "$USERNAME" \
   --group-name "team-${TEAM}"
 
