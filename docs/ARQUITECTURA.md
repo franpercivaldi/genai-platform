@@ -72,9 +72,10 @@ flowchart LR
 - **Loop de tool use propio** (sin framework) sobre el router del gateway: fallback de modelos y registro de costo por vuelta; tope `max_steps`.
 - **Tools** (`src/agents/tools.py`, mock con datos sintéticos): `consultar_saldo` (lectura) y `bloquear_tarjeta` / `abrir_reclamo` (**sensibles**: nunca se ejecutan por pedido del modelo; quedan pendientes de aprobación humana).
 
-### 4. Guardrails + HITL
-- **Bedrock Guardrail** asociado a cada llamada del gateway (input y output): PII (enmascarar), temas denegados, filtros de contenido, grounding.
-- **Approvals**: tabla con `PENDING → APPROVED/REJECTED → EXECUTED`, quién aprobó, cuándo y payload. Endpoint para aprobar/rechazar; la ejecución es idempotente.
+### 4. Guardrails + HITL — ADR-013
+- **Bedrock Guardrail de plataforma** (versión inmutable) en cada llamada de los agentes con `guardrail: true`: anonimiza tarjeta, CVV, PIN, contraseñas y mails, y con regex propias DNI, CBU y CUIL/CUIT (teléfono y DNI solo en la entrada); deniega asesoramiento de inversión; filtra contenido dañino y prompt injection. **Contextual grounding en modo sombra**: mide (puntaje en la respuesta de la API) sin bloquear, hasta calibrar con las evals.
+- Bloques marcados con `guardContent`: documentos y resultados de tools = fuente de verdad; la consulta = se filtra. La API devuelve un resumen del trace **sin valores sensibles**.
+- **Approvals** (`/v1/approvals`): una tool sensible crea `PENDING`; otra persona del mismo equipo (**cuatro ojos**) aprueba o rechaza; al aprobar, la Lambda de aprobaciones ejecuta la acción y guarda el resultado. Estados `PENDING → APPROVED → EXECUTED/FAILED`, `REJECTED`, `EXPIRED` (24 h), con transiciones condicionales. Nada se borra.
 
 ### 5. Evals (`evals/`)
 - Runner en Python que llama al agente desplegado (o local) con cada caso del dataset dorado.

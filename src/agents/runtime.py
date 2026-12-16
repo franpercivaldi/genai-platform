@@ -22,8 +22,10 @@ from decimal import Decimal
 from typing import Any
 
 from agents.config import AgentConfig
+from agents.guardrails import guarded_question, guarded_tool_source, summarize_trace
 from agents.knowledge import Passage, Retriever
 from agents.tools import TOOLS, ToolInputError
+from approvals.store import ApprovalStore
 from gateway.catalog import get_policy
 from gateway.router import GatewayResult, ModelRouter
 from gateway.teams import Caller
@@ -33,11 +35,22 @@ from prompts.registry import PromptRegistry, render
 CITATION_RE = re.compile(r"\[(\d{1,2})\]")
 
 
+@dataclass(frozen=True)
+class _Context:
+    """Lo que necesitan las tools de un pedido (para registrar aprobaciones)."""
+
+    config: AgentConfig
+    caller: Caller
+    question: str
+    request_id: str
+    guarded: bool
+
+
 @dataclass
 class ToolCall:
     name: str
     input: dict[str, Any]
-    status: str  # ok | error | requires_approval
+    status: str  # ok | error | pending_approval | requires_approval
     output: dict[str, Any] | None = None
 
 
@@ -50,6 +63,11 @@ class AgentRun:
     sources: list[dict[str, Any]]
     tool_calls: list[ToolCall] = field(default_factory=list)
     calls: list[GatewayResult] = field(default_factory=list)
+    guardrail: list[dict[str, Any]] = field(default_factory=list)  # resumen por llamada
+
+    @property
+    def guardrail_intervened(self) -> bool:
+        return any(c.stop_reason == "guardrail_intervened" for c in self.calls)
 
     @property
     def cost_usd(self) -> Decimal:
@@ -63,12 +81,7 @@ class AgentRun:
         }
 
 
-def format_context(passages: list[Passage], question: str) -> str:
-    """Los fragmentos van en el mensaje del usuario, numerados, separados de la pregunta.
-
-    Así el modelo puede citar por número, y queda claro qué es material de referencia
-    (documentos internos) y qué es la consulta (texto no confiable).
-    """
+def format_documents(passages: list[Passage]) -> str:
     if not passages:
         docs = "(no se encontraron documentos para esta consulta)"
     else:
@@ -76,7 +89,16 @@ def format_context(passages: list[Passage], question: str) -> str:
             f'<documento id="{i}" titulo="{p.title}">\n{p.text}\n</documento>'
             for i, p in enumerate(passages, start=1)
         )
-    return f"<documentos>\n{docs}\n</documentos>\n\n<consulta>\n{question}\n</consulta>"
+    return f"<documentos>\n{docs}\n</documentos>"
+
+
+def format_context(passages: list[Passage], question: str) -> str:
+    """Los fragmentos van en el mensaje del usuario, numerados, separados de la pregunta.
+
+    Así el modelo puede citar por número, y queda claro qué es material de referencia
+    (documentos internos) y qué es la consulta (texto no confiable).
+    """
+    return f"{format_documents(passages)}\n\n<consulta>\n{question}\n</consulta>"
 
 
 def cited_sources(text: str, passages: list[Passage]) -> list[dict[str, Any]]:
@@ -98,11 +120,15 @@ class AgentRuntime:
         recorder: UsageRecorder,
         prompts: PromptRegistry,
         retriever_for,  # Callable[[RetrievalConfig], Retriever]: un índice por agente
+        approvals: ApprovalStore | None = None,
+        guardrail: dict[str, Any] | None = None,  # guardrailConfig de Converse (o None)
     ):
         self._router = router
         self._recorder = recorder
         self._prompts = prompts
         self._retriever_for = retriever_for
+        self._approvals = approvals
+        self._guardrail = guardrail
 
     def run(
         self,
@@ -130,9 +156,14 @@ class AgentRuntime:
         conversation = [
             {"role": m["role"], "content": [{"text": m["content"]}]} for m in messages[:-1]
         ]
-        conversation.append(
-            {"role": "user", "content": [{"text": format_context(passages, question)}]}
-        )
+        guardrail = self._guardrail if config.guardrail else None
+        if guardrail:
+            # Bloques marcados: documentos = fuente de verdad; consulta = se filtra (ADR-013).
+            content = guarded_question(format_documents(passages), question)
+        else:
+            content = [{"text": format_context(passages, question)}]
+        conversation.append({"role": "user", "content": content})
+        context = _Context(config, caller, question, request_id, guardrail is not None)
         tool_config = (
             {"tools": [TOOLS[name].spec() for name in config.tools]} if config.tools else None
         )
@@ -140,9 +171,15 @@ class AgentRuntime:
         run = AgentRun(text="", stop_reason="", prompt=prompt_info, passages=passages, sources=[])
         for step in range(config.max_steps):
             result = self._router.converse(
-                policy, conversation, system=system, tool_config=tool_config
+                policy,
+                conversation,
+                system=system,
+                tool_config=tool_config,
+                guardrail_config=guardrail,
             )
             run.calls.append(result)
+            if guardrail:
+                run.guardrail.append(summarize_trace(result.guardrail_trace) or {})
             self._recorder.record(
                 caller.team_id,
                 config.id,
@@ -156,7 +193,7 @@ class AgentRuntime:
                 break
             content = result.raw_output.get("message", {}).get("content", [])
             conversation.append({"role": "assistant", "content": content})
-            conversation.append({"role": "user", "content": self._run_tools(content, config, run)})
+            conversation.append({"role": "user", "content": self._run_tools(content, context, run)})
         else:
             run.stop_reason = "max_steps"
             run.text = (
@@ -168,15 +205,16 @@ class AgentRuntime:
         return run
 
     def _run_tools(
-        self, content: list[dict[str, Any]], config: AgentConfig, run: AgentRun
+        self, content: list[dict[str, Any]], ctx: _Context, run: AgentRun
     ) -> list[dict[str, Any]]:
-        results = []
+        results, outputs = [], []
         for block in content:
             if "toolUse" not in block:
                 continue
             use = block["toolUse"]
             name, params = use["name"], use.get("input") or {}
-            call = self._execute(name, params, config)
+            call = self._execute(name, params, ctx)
+            outputs.append({"tool": name, "resultado": call.output})
             run.tool_calls.append(call)
             results.append(
                 {
@@ -184,18 +222,45 @@ class AgentRuntime:
                         "toolUseId": use["toolUseId"],
                         # Como texto JSON: todos los modelos aceptan texto en un toolResult.
                         "content": [{"text": json.dumps(call.output, ensure_ascii=False)}],
-                        "status": "success" if call.status == "ok" else "error",
+                        # "pendiente de aprobación" es un resultado válido; error o frenada, no.
+                        "status": "error"
+                        if call.status in ("error", "requires_approval")
+                        else "success",
                     }
                 }
             )
+        if ctx.guarded and outputs:
+            results.append(guarded_tool_source(outputs))  # también cuenta como fuente
         return results
 
-    def _execute(self, name: str, params: dict[str, Any], config: AgentConfig) -> ToolCall:
+    def _execute(self, name: str, params: dict[str, Any], ctx: _Context) -> ToolCall:
         tool = TOOLS.get(name)
-        if tool is None or name not in config.tools:  # el modelo solo usa lo habilitado
+        if tool is None or name not in ctx.config.tools:  # el modelo solo usa lo habilitado
             return ToolCall(name, params, "error", {"error": f"Tool no disponible: {name}"})
-        if tool.sensitive:
-            # Nunca se ejecuta por decisión del modelo. (HITL: próxima etapa, ADR-005.)
+        if tool.sensitive and self._approvals:
+            # Nunca se ejecuta por decisión del modelo: queda pendiente de una persona (HITL).
+            approval = self._approvals.create(
+                team_id=ctx.caller.team_id,
+                agent_id=ctx.config.id,
+                tool=name,
+                params=params,
+                requested_by=ctx.caller.username,
+                requested_by_sub=ctx.caller.user_id,
+                context=ctx.question,
+                request_id=ctx.request_id,
+            )
+            return ToolCall(
+                name,
+                params,
+                "pending_approval",
+                {
+                    "estado": "pendiente_de_aprobacion",
+                    "aprobacion_id": approval["id"],
+                    "mensaje": "La acción NO se ejecutó: quedó pendiente de que otra persona "
+                    "del equipo la apruebe. Informá el número de aprobación.",
+                },
+            )
+        if tool.sensitive:  # sin registro de aprobaciones: se frena igual
             return ToolCall(
                 name,
                 params,

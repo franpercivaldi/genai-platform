@@ -42,6 +42,7 @@ class AgentConfig(BaseModel):
     max_steps: int = Field(default=4, ge=1, le=8)  # tope de vueltas modelo ↔ tools
     retrieval: RetrievalConfig | None = None
     tools: list[str] = Field(default_factory=list)
+    guardrail: bool = False  # aplicar el guardrail de la plataforma (ADR-013)
 
     @field_validator("tools")
     @classmethod

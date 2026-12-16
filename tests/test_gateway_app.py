@@ -5,7 +5,6 @@ from decimal import Decimal
 
 import pytest
 
-from conftest import make_table
 from gateway import app as gateway_app
 from gateway.router import Attempt, GatewayError, GatewayResult
 from gateway.usage import UsageRecorder
@@ -58,11 +57,6 @@ def api_event(body: dict, claims: dict | None = SOPORTE) -> dict:
         "body": json.dumps(body),
         "isBase64Encoded": False,
     }
-
-
-@pytest.fixture
-def usage_table(aws):
-    return make_table("usage-test")
 
 
 @pytest.fixture

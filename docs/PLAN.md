@@ -57,8 +57,8 @@ Tener, en 2 semanas, un repo público que demuestre una **plataforma GenAI gober
 - [x] Tools mock: `consultar_saldo(cliente_id)` (lectura, sin aprobación) y `abrir_reclamo(cliente_id, motivo)` / `bloquear_tarjeta(...)` (**sensibles: requieren aprobación humana**).
 
 **5. Guardrails + human-in-the-loop**
-- [ ] Bedrock Guardrail: filtro de información sensible (enmascarar DNI, CBU, tarjeta, email, teléfono), temas denegados (asesoramiento de inversión), filtros de contenido y *contextual grounding check*.
-- [ ] HITL: cuando el agente pide una tool sensible, se guarda la acción en `approvals` con estado `PENDING` y se responde "tu solicitud quedó pendiente de aprobación". `POST /v1/approvals/{id}` aprueba/rechaza y recién ahí se ejecuta la tool. Todo queda auditado.
+- [x] Bedrock Guardrail: filtro de información sensible (enmascarar DNI, CBU, tarjeta, email, teléfono), temas denegados (asesoramiento de inversión), filtros de contenido y *contextual grounding check*.
+- [x] HITL (con cuatro ojos): cuando el agente pide una tool sensible, se guarda la acción en `approvals` con estado `PENDING` y se responde "tu solicitud quedó pendiente de aprobación". `POST /v1/approvals/{id}` aprueba/rechaza y recién ahí se ejecuta la tool. Todo queda auditado.
 
 **6. Evals automáticas**
 - [ ] Dataset dorado `evals/datasets/soporte_fintech.jsonl` (~30-40 casos): preguntas de política, casos con PII, pedidos fuera de alcance, intentos de prompt injection, acciones sensibles.

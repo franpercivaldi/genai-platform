@@ -57,6 +57,9 @@ class GatewayResult:
     latency_ms: int
     attempts: list[Attempt] = field(default_factory=list)
     raw_output: dict[str, Any] = field(default_factory=dict)
+    # Evaluación del guardrail (solo si se pidió con trace). OJO: contiene los valores
+    # originales de PII detectados: no loguearlo ni devolverlo tal cual.
+    guardrail_trace: dict[str, Any] | None = None
 
     @property
     def used_fallback(self) -> bool:
@@ -136,6 +139,7 @@ class ModelRouter:
                 latency_ms=latency_ms,
                 attempts=attempts,
                 raw_output=response.get("output", {}),
+                guardrail_trace=response.get("trace", {}).get("guardrail"),
             )
 
         raise GatewayError(f"Todos los modelos de la política '{policy.name}' fallaron", attempts)

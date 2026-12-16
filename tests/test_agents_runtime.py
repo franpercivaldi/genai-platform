@@ -9,11 +9,9 @@ from agents.config import AgentConfig, RetrievalConfig, UnknownAgentError, list_
 from agents.knowledge import Passage
 from agents.runtime import AgentRuntime, cited_sources, format_context
 from agents.tools import TOOLS, ToolInputError, consultar_saldo
-from conftest import make_table
 from gateway.router import Attempt, GatewayResult
 from gateway.teams import Caller
 from gateway.usage import UsageRecorder
-from prompts.registry import PromptRegistry
 
 CALLER = Caller(team_id="soporte", user_id="user-123", username="ana-soporte")
 PASSAGES = [
@@ -68,25 +66,6 @@ class FakeRetriever:
         return self.passages
 
 
-@pytest.fixture
-def usage_table(aws):
-    return make_table("usage-test")
-
-
-@pytest.fixture
-def registry(prompts_table):
-    reg = PromptRegistry(table=prompts_table)
-    reg.create_version(
-        "soporte_fintech",
-        "Sos el asistente de {{banco}}. Citá con [n].",
-        team_id="soporte",
-        author="ana",
-        model_policy="economy",
-    )
-    reg.set_alias("soporte_fintech", "prod", 1, team_id="soporte", author="ana")
-    return reg
-
-
 def config(**overrides):
     base = {
         "id": "soporte_fintech",
@@ -100,18 +79,20 @@ def config(**overrides):
     return AgentConfig.model_validate({**base, **overrides})
 
 
-def make_runtime(router, registry, usage_table, retriever=None):
+def make_runtime(router, agent_registry, usage_table, retriever=None):
     retriever = retriever or FakeRetriever()
-    rt = AgentRuntime(router, UsageRecorder(table=usage_table), registry, lambda cfg: retriever)
+    rt = AgentRuntime(
+        router, UsageRecorder(table=usage_table), agent_registry, lambda cfg: retriever
+    )
     return rt, retriever
 
 
 QUESTION = [{"role": "user", "content": "¿Cuánto tarda la reposición y cuánto sale?"}]
 
 
-def test_answer_with_rag_and_citations(registry, usage_table):
+def test_answer_with_rag_and_citations(agent_registry, usage_table):
     router = ScriptedRouter(result("Llega en 5 a 7 días hábiles [1] y cuesta 6.500 pesos [2]."))
-    rt, retriever = make_runtime(router, registry, usage_table)
+    rt, retriever = make_runtime(router, agent_registry, usage_table)
 
     run = rt.run(config(), CALLER, QUESTION, request_id="req")
 
@@ -133,12 +114,12 @@ def test_answer_with_rag_and_citations(registry, usage_table):
     )
 
 
-def test_tool_loop_executes_read_only_tool(registry, usage_table):
+def test_tool_loop_executes_read_only_tool(agent_registry, usage_table):
     router = ScriptedRouter(
         tool_use("consultar_saldo", {"cliente_id": "C123456"}),
         result("El cliente tiene dos cajas de ahorro."),
     )
-    rt, _ = make_runtime(router, registry, usage_table)
+    rt, _ = make_runtime(router, agent_registry, usage_table)
 
     run = rt.run(config(), CALLER, [{"role": "user", "content": "Saldo de C123456"}], "req")
 
@@ -154,7 +135,7 @@ def test_tool_loop_executes_read_only_tool(registry, usage_table):
     assert len(usage_table.scan()["Items"]) == 2
 
 
-def test_sensitive_tool_is_never_executed(registry, usage_table, monkeypatch):
+def test_sensitive_tool_is_never_executed(agent_registry, usage_table, monkeypatch):
     executed = []
     tool = TOOLS["bloquear_tarjeta"]
     monkeypatch.setitem(
@@ -166,7 +147,7 @@ def test_sensitive_tool_is_never_executed(registry, usage_table, monkeypatch):
         tool_use("bloquear_tarjeta", {"cliente_id": "C123456", "ultimos_4": "1234"}),
         result("Necesita aprobación."),
     )
-    rt, _ = make_runtime(router, registry, usage_table)
+    rt, _ = make_runtime(router, agent_registry, usage_table)
 
     run = rt.run(config(tools=["bloquear_tarjeta"]), CALLER, QUESTION, "req")
 
@@ -176,12 +157,12 @@ def test_sensitive_tool_is_never_executed(registry, usage_table, monkeypatch):
     assert tool_result["status"] == "error"
 
 
-def test_tool_not_enabled_for_agent_is_rejected(registry, usage_table):
+def test_tool_not_enabled_for_agent_is_rejected(agent_registry, usage_table):
     router = ScriptedRouter(
         tool_use("abrir_reclamo", {"cliente_id": "C123456", "motivo": "x" * 20}),
         result("No puedo."),
     )
-    rt, _ = make_runtime(router, registry, usage_table)
+    rt, _ = make_runtime(router, agent_registry, usage_table)
 
     run = rt.run(config(), CALLER, QUESTION, "req")
 
@@ -189,12 +170,12 @@ def test_tool_not_enabled_for_agent_is_rejected(registry, usage_table):
     assert "no disponible" in run.tool_calls[0].output["error"]
 
 
-def test_bad_tool_input_goes_back_to_model(registry, usage_table):
+def test_bad_tool_input_goes_back_to_model(agent_registry, usage_table):
     router = ScriptedRouter(
         tool_use("consultar_saldo", {"cliente_id": "123"}),
         result("Pedí el ID correcto."),
     )
-    rt, _ = make_runtime(router, registry, usage_table)
+    rt, _ = make_runtime(router, agent_registry, usage_table)
 
     run = rt.run(config(), CALLER, QUESTION, "req")
 
@@ -202,9 +183,9 @@ def test_bad_tool_input_goes_back_to_model(registry, usage_table):
     assert run.text == "Pedí el ID correcto."
 
 
-def test_max_steps_stops_the_loop(registry, usage_table):
+def test_max_steps_stops_the_loop(agent_registry, usage_table):
     router = ScriptedRouter(*(tool_use("consultar_saldo", {"cliente_id": "C123456"}),) * 2)
-    rt, _ = make_runtime(router, registry, usage_table)
+    rt, _ = make_runtime(router, agent_registry, usage_table)
 
     run = rt.run(config(max_steps=2), CALLER, QUESTION, "req")
 
@@ -212,9 +193,9 @@ def test_max_steps_stops_the_loop(registry, usage_table):
     assert len(router.calls) == 2
 
 
-def test_history_is_kept_and_categories_filter(registry, usage_table):
+def test_history_is_kept_and_categories_filter(agent_registry, usage_table):
     router = ScriptedRouter(result("ok"))
-    rt, retriever = make_runtime(router, registry, usage_table)
+    rt, retriever = make_runtime(router, agent_registry, usage_table)
     history = [
         {"role": "user", "content": "hola"},
         {"role": "assistant", "content": "¿en qué te ayudo?"},

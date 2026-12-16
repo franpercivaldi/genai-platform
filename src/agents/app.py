@@ -16,8 +16,10 @@ from aws_lambda_powertools.event_handler.exceptions import ForbiddenError
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from agents.config import RetrievalConfig, UnknownAgentError, load_agent
+from agents.guardrails import guardrail_config_from_env
 from agents.knowledge import Embedder, Retriever, VectorIndex
 from agents.runtime import AgentRuntime
+from approvals.store import ApprovalStore
 from gateway.router import GatewayError, ModelRouter
 from gateway.teams import TeamResolutionError, caller_from_claims
 from gateway.usage import UsageRecorder
@@ -47,7 +49,14 @@ def _retriever(retrieval: RetrievalConfig) -> Retriever:
 def get_runtime() -> AgentRuntime:
     global _runtime
     if _runtime is None:  # una vez por contenedor: reutiliza clientes y conexiones
-        _runtime = AgentRuntime(ModelRouter(), UsageRecorder(), PromptRegistry(), _retriever)
+        _runtime = AgentRuntime(
+            ModelRouter(),
+            UsageRecorder(),
+            PromptRegistry(),
+            _retriever,
+            approvals=ApprovalStore(),
+            guardrail=guardrail_config_from_env(),
+        )
     return _runtime
 
 
@@ -126,6 +135,7 @@ def invoke(agent_id: str):
         sources=len(run.sources),
         cost_usd=str(run.cost_usd),
         stop_reason=run.stop_reason,
+        guardrail=run.guardrail,  # resumen sin valores sensibles
     )
     return {
         "agent_id": agent_id,
@@ -139,6 +149,7 @@ def invoke(agent_id: str):
         "models": [c.model_id for c in run.calls],
         "steps": len(run.calls),
         "stop_reason": run.stop_reason,
+        "guardrail": {"intervened": run.guardrail_intervened, "calls": run.guardrail},
         "usage": run.usage,
         "cost_usd": str(run.cost_usd),
         "latency_ms": latency_ms,

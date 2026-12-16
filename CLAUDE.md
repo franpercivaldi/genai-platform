@@ -56,4 +56,6 @@ AWS_PROFILE=genai-personal uv run python scripts/ingest.py soporte_fintech   # c
 scripts/publish_prompt.sh soporte_fintech prod   # publicar prompt.md del agente en el registro y promover el alias
 scripts/api.sh POST /v1/agents/soporte_fintech/invoke '{"messages":[{"role":"user","content":"..."}]}'   # invocar el agente
 uv run python scripts/new_agent.py <agent_id> <equipo>   # agente nuevo desde la plantilla
+scripts/api.sh GET /v1/approvals            # aprobaciones pendientes del equipo del token
+scripts/api.sh POST /v1/approvals/<id>/decision '{"decision":"approve"}'   # aprobar (otra persona, no quien pidió)
 ```

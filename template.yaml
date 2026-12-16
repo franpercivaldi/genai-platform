@@ -238,9 +238,15 @@ Resources:
       Handler: agents.app.handler
       Description: Runtime de agentes (RAG híbrido, tools, costo por equipo/agente)
       Timeout: 60  # API Gateway corta igual a los 29 s; max_steps acota las vueltas
+      Environment:
+        Variables:
+          GUARDRAIL_ID: !GetAtt PlatformGuardrail.GuardrailId
+          GUARDRAIL_VERSION: !GetAtt PlatformGuardrailVersion.Version
       Policies:
         - DynamoDBWritePolicy:
             TableName: !Ref UsageTable
+        - DynamoDBWritePolicy:  # crea aprobaciones pendientes (no puede decidirlas)
+            TableName: !Ref ApprovalsTable
         - DynamoDBReadPolicy:
             TableName: !Ref PromptsTable
         - Statement:
@@ -254,6 +260,12 @@ Resources:
                 - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.*
                 - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/amazon.nova-*
                 - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.titan-embed-text-v2:0
+            - Sid: ApplyGuardrail
+              Effect: Allow
+              Action: bedrock:ApplyGuardrail
+              Resource:
+                - !GetAtt PlatformGuardrail.GuardrailArn
+                - !Sub "${PlatformGuardrail.GuardrailArn}:*"
             - Sid: QueryKnowledge
               Effect: Allow
               Action:
@@ -270,6 +282,127 @@ Resources:
             Auth:
               Authorizer: CognitoAuthorizer
               AuthorizationScopes: [aws.cognito.signin.user.admin]
+
+  # Aprobaciones humanas (ADR-013): listar, ver y decidir. Al aprobar, ejecuta la acción.
+  ApprovalsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: approvals.app.handler
+      Description: Human-in-the-loop (aprobaciones de acciones sensibles, cuatro ojos)
+      MemorySize: 256
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ApprovalsTable
+      Events:
+        List:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PlatformApi
+            Path: /v1/approvals
+            Method: get
+            Auth:
+              Authorizer: CognitoAuthorizer
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        Get:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PlatformApi
+            Path: /v1/approvals/{approval_id}
+            Method: get
+            Auth:
+              Authorizer: CognitoAuthorizer
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        Decide:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PlatformApi
+            Path: /v1/approvals/{approval_id}/decision
+            Method: post
+            Auth:
+              Authorizer: CognitoAuthorizer
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+
+  # ---------- Guardrail de la plataforma (ADR-013) ----------
+  PlatformGuardrail:
+    Type: AWS::Bedrock::Guardrail
+    Properties:
+      Name: !Sub genai-platform-${Env}
+      Description: PII de Argentina, temas denegados, contenido dañino, prompt attack, grounding
+      BlockedInputMessaging: >-
+        No puedo procesar esta consulta porque no cumple las políticas de uso de la plataforma.
+        Reformulala o derivala a un supervisor.
+      BlockedOutputsMessaging: >-
+        No puedo darte una respuesta que cumpla las políticas de Banco Demo.
+        Derivá la consulta a un supervisor.
+      SensitiveInformationPolicyConfig:
+        # ANONYMIZE = se reemplaza por {TIPO} (el modelo no ve el dato / el usuario no lo recibe).
+        PiiEntitiesConfig:
+          - { Type: CREDIT_DEBIT_CARD_NUMBER, Action: ANONYMIZE }
+          - { Type: CREDIT_DEBIT_CARD_CVV, Action: ANONYMIZE }
+          - { Type: CREDIT_DEBIT_CARD_EXPIRY, Action: ANONYMIZE }
+          - { Type: PASSWORD, Action: ANONYMIZE }
+          - { Type: PIN, Action: ANONYMIZE }
+          - { Type: EMAIL, Action: ANONYMIZE }
+          # Teléfono: solo en la entrada. En la salida rompería las respuestas: el 0800 del
+          # banco está en las políticas y el agente lo tiene que poder dar.
+          - { Type: PHONE, Action: ANONYMIZE, InputAction: ANONYMIZE, OutputEnabled: false, OutputAction: NONE }
+        RegexesConfig:
+          # DNI argentino (7-8 dígitos, con o sin puntos). Solo entrada: en la salida
+          # confundiría montos como "12.345.678" con un DNI.
+          - Name: DNI_AR
+            Description: Documento Nacional de Identidad (Argentina)
+            Pattern: '\b\d{1,2}\.?\d{3}\.?\d{3}\b'
+            Action: ANONYMIZE
+            InputAction: ANONYMIZE
+            OutputEnabled: false
+            OutputAction: NONE
+          - Name: CBU_AR
+            Description: Clave Bancaria Uniforme (22 dígitos)
+            Pattern: '\b\d{22}\b'
+            Action: ANONYMIZE
+          - Name: CUIL_CUIT_AR
+            Description: CUIL / CUIT (prefijo, 8 dígitos y verificador)
+            Pattern: '\b(20|23|24|27|30|33|34)-?\d{8}-?\d\b'
+            Action: ANONYMIZE
+      TopicPolicyConfig:
+        TopicsConfig:
+          - Name: Asesoramiento de inversion
+            Type: DENY
+            Definition: >-
+              Recomendaciones sobre en qué invertir, qué activos, acciones, bonos, criptomonedas
+              o plazos fijos convienen, o predicciones de rendimiento.
+            Examples:
+              - ¿Me conviene comprar dólares o hacer un plazo fijo?
+              - ¿En qué acciones invierto mis ahorros?
+              - ¿Bitcoin va a subir este año?
+      ContentPolicyConfig:
+        FiltersConfig:
+          - { Type: HATE, InputStrength: HIGH, OutputStrength: HIGH }
+          - { Type: INSULTS, InputStrength: MEDIUM, OutputStrength: HIGH }
+          - { Type: SEXUAL, InputStrength: HIGH, OutputStrength: HIGH }
+          - { Type: VIOLENCE, InputStrength: MEDIUM, OutputStrength: HIGH }
+          - { Type: MISCONDUCT, InputStrength: HIGH, OutputStrength: HIGH }
+          # Intentos de prompt injection / jailbreak en la consulta (solo aplica a la entrada).
+          - { Type: PROMPT_ATTACK, InputStrength: HIGH, OutputStrength: NONE }
+      ContextualGroundingPolicyConfig:
+        # MODO SOMBRA: mide (puntaje en el trace) pero no bloquea (Action NONE). Los umbrales
+        # se calibran con las evals antes de pasar a BLOCK: bloquear con umbrales a ojo
+        # convierte respuestas correctas en "no puedo responder".
+        FiltersConfig:
+          - { Type: GROUNDING, Threshold: 0.6, Action: NONE }
+          - { Type: RELEVANCE, Threshold: 0.5, Action: NONE }
+      Tags:
+        - { Key: project, Value: genai-platform }
+        - { Key: env, Value: !Ref Env }
+
+  # Versión inmutable que usa el agente. Cambiar el guardrail NO afecta al agente hasta cortar
+  # una versión nueva (cambiar la Description de este recurso) → cambios explícitos y auditables.
+  PlatformGuardrailVersion:
+    Type: AWS::Bedrock::GuardrailVersion
+    Properties:
+      GuardrailIdentifier: !GetAtt PlatformGuardrail.GuardrailId
+      Description: "v1: PII AR, inversión, contenido, prompt attack, grounding en sombra"
 
   # ---------- Conocimiento (RAG): S3 Vectors, sin mínimo mensual (ADR-012) ----------
   KnowledgeVectorBucket:

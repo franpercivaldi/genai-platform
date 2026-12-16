@@ -14,5 +14,7 @@ retrieval:
   top_k: 5
   hybrid: true
 tools:
-  - consultar_saldo
-  # bloquear_tarjeta y abrir_reclamo son sensibles: se habilitan junto con la aprobación humana.
+  - consultar_saldo             # lectura: se ejecuta directo
+  - bloquear_tarjeta            # sensible: queda pendiente de aprobación humana (cuatro ojos)
+  - abrir_reclamo               # sensible: ídem
+guardrail: true                 # PII, temas denegados, contenido, prompt attack, grounding (ADR-013)

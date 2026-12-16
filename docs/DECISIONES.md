@@ -33,7 +33,7 @@ Formato corto: contexto → decisión → alternativas → consecuencias. Estado
 - **Consecuencias:** más código, pero portable y demostrable; integración directa con evals y costos.
 
 ## ADR-005 — Human-in-the-loop con tabla de aprobaciones
-- **Estado:** propuesta
+- **Estado:** aceptada; implementada en ADR-013 (2026-12-16)
 - **Contexto:** Las tools sensibles (abrir reclamo, bloquear tarjeta) no se pueden ejecutar sin una persona.
 - **Decisión:** DynamoDB `approvals` + endpoint de aprobación; ejecución idempotente tras aprobar.
 - **Alternativas:** Step Functions con *callback* (`waitForTaskToken`): más robusto para flujos largos, agrega otro servicio.
@@ -90,3 +90,21 @@ Formato corto: contexto → decisión → alternativas → consecuencias. Estado
   - **Un agente es configuración:** `src/agents/catalog/<id>/agent.yaml` (equipo dueño, prompt del registro, política, índice, tools) + `prompt.md` (fuente que `scripts/publish_prompt.sh` publica en el registro). `scripts/new_agent.py` crea uno desde `_template/`. Solo el equipo dueño puede invocarlo.
 - **Alternativas:** Bedrock Knowledge Bases (ingesta y retrieval administrados, también sobre S3 Vectors: menos código, pero menos control del chunking y de la búsqueda híbrida, y el objetivo del proyecto es mostrar cómo funciona); OpenSearch Serverless (descartado por el mínimo mensual); RAG como tool (el modelo decide cuándo buscar: más flexible, pero más llamadas y respuestas sin buscar); frameworks de agentes (Strands, LangGraph, Bedrock Agents/AgentCore: se evalúan en la Fase 3; un loop propio de ~100 líneas deja ver cada decisión); el agente llamando al gateway por HTTP (necesitaría su propia credencial y suma latencia: se reutiliza el router como librería, con la misma atribución de costo).
 - **Consecuencias:** cambiar el embedder o su dimensión obliga a recrear el índice y re-ingestar. La búsqueda híbrida requiere índice ENHANCED (default de los buckets nuevos). Las citas dependen de que el modelo respete el formato `[n]`: lo van a medir las evals. El agente responde en una sola llamada sincrónica: API Gateway corta a los 29 s, así que `max_steps` se mantiene bajo.
+
+## ADR-013 — Guardrail de plataforma (con grounding en sombra) y aprobaciones con cuatro ojos
+- **Estado:** aceptada (2026-12-16). Implementa ADR-005.
+- **Contexto:** El agente de soporte recibe texto libre de operadores que puede traer datos personales (DNI, CBU, tarjeta, mails), pedidos fuera de alcance (inversiones) o intentos de prompt injection, y puede pedir acciones con efecto real (bloquear una tarjeta, abrir un reclamo). Ninguna de esas protecciones puede depender solo de que el modelo "se porte bien".
+- **Decisión — Guardrail** (`AWS::Bedrock::Guardrail` + versión inmutable, aplicado por la Converse API en cada llamada del agente con `guardrail: true`):
+  - **Datos sensibles (ANONYMIZE → `{TIPO}`):** tarjeta, CVV, vencimiento, contraseña, PIN, mail; **regex propias** para DNI, CBU (22 dígitos) y CUIL/CUIT. Decisiones finas: **teléfono y DNI solo en la entrada**. En la salida, el teléfono rompería las respuestas (el 0800 del banco está en las políticas) y la regex del DNI confundiría montos como "12.345.678".
+  - **Tema denegado:** asesoramiento de inversión. **Filtros de contenido** (odio, insultos, sexual, violencia, mala conducta) y **PROMPT_ATTACK** sobre la consulta.
+  - **Bloques marcados (`guardContent`):** documentos del RAG y resultados de tools = `grounding_source` (fuente de verdad, no se filtran: son internos); la consulta = `query` + `guard_content` (se filtra y se usa para medir relevancia). Los `toolResult` no los evalúa el guardrail, por eso su contenido se agrega también como fuente; si no, una respuesta correcta sobre un saldo parecería "inventada".
+  - **Contextual grounding en MODO SOMBRA** (`Action: NONE`, umbrales 0,6 / 0,5): mide y devuelve el puntaje sin bloquear. Se pasa a BLOCK cuando las evals calibren los umbrales; bloquear con umbrales a ojo convierte respuestas correctas en "no puedo responder".
+  - **Trace sin datos sensibles:** el trace de Bedrock trae el valor original de cada PII detectado (`match`); la API y los logs solo exponen tipos, acciones y puntajes.
+  - **Versión inmutable:** el agente usa `PlatformGuardrailVersion`; cambiar la configuración no afecta a producción hasta cortar una versión nueva.
+- **Decisión — Aprobaciones** (tabla `approvals`, Lambda `ApprovalsFunction`):
+  - Una tool sensible pedida por el modelo **no se ejecuta**: crea una aprobación `PENDING` (qué, para quién, quién la pidió, la consulta que la originó) y el modelo recibe el número para informarlo.
+  - `PENDING → APPROVED → EXECUTED | FAILED`, `PENDING → REJECTED | EXPIRED (24 h)`. Cada transición es una escritura **condicional** (nada se decide ni se ejecuta dos veces; dos supervisores a la vez → 409).
+  - **Cuatro ojos:** quien pidió la acción no puede aprobarla (403). Solo el equipo dueño ve y decide (otros: 404).
+  - La acción la ejecuta la Lambda de aprobaciones **después** de registrar la aprobación; el agente solo tiene permiso de crear aprobaciones, no de decidirlas. Nada se borra: el ítem es la auditoría.
+- **Alternativas:** guardrail solo en el prompt ("no repitas DNI"): no es un control, el modelo puede fallar o ser manipulado; Amazon Comprehend para PII (otro servicio y otra llamada; Guardrails ya lo integra en Converse); grounding en BLOCK desde el día uno (descartado, ver arriba); Step Functions con `waitForTaskToken` para el HITL (más robusto para flujos largos y multi-paso; para una acción puntual, una tabla con transiciones condicionales alcanza); rol "aprobador" (grupo de Cognito) en lugar de cuatro ojos: complementario, se puede sumar.
+- **Consecuencias:** costo por llamada del agente ≈ USD 0,001–0,002 extra (filtros por cada 1.000 caracteres). El guardrail no cubre el `/v1/chat` del gateway todavía (pendiente). Probar el flujo completo requiere **dos usuarios** del mismo equipo. Las regex tienen falsos positivos/negativos conocidos (una cuenta de 22 dígitos que no sea CBU se enmascara igual).
