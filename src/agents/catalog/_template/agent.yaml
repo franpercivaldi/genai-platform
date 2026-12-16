@@ -1,0 +1,15 @@
+# Plantilla de agente: scripts/new_agent.py <agent_id> <equipo> crea una copia en catalog/.
+id: __AGENT_ID__
+description: >
+  Qué hace el agente y para quién (una o dos oraciones).
+team: __TEAM__                   # equipo dueño (grupo team-<equipo> en Cognito)
+prompt: __AGENT_ID__@prod        # se publica con scripts/publish_prompt.sh __AGENT_ID__
+prompt_variables: {}
+policy: economy                  # economy | standard | premium (src/gateway/config/policies.json)
+max_steps: 4
+# Conocimiento (RAG): descomentar y crear el índice en template.yaml + knowledge/__AGENT_ID__/.
+# retrieval:
+#   index: __INDEX__
+#   top_k: 5
+#   hybrid: true
+tools: []                        # nombres de src/agents/tools.py

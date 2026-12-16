@@ -24,6 +24,8 @@ pydantic-core==2.50.5
     # via pydantic
 python-dateutil==2.9.0.post0
     # via botocore
+pyyaml==6.0.4
+    # via genai-platform
 s3transfer==0.19.3
     # via boto3
 six==1.17.0

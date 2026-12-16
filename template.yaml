@@ -27,6 +27,7 @@ Globals:
         PROMPTS_TABLE: !Ref PromptsTable
         USAGE_TABLE: !Ref UsageTable
         APPROVALS_TABLE: !Ref ApprovalsTable
+        VECTOR_BUCKET: !Sub genai-platform-${Env}-knowledge
     Tags:
       project: genai-platform
       env: !Ref Env
@@ -229,6 +230,77 @@ Resources:
               Authorizer: CognitoAuthorizer
               AuthorizationScopes: [aws.cognito.signin.user.admin]
 
+  # Agentes (ADR-012): RAG sobre S3 Vectors + loop de tool use + router del gateway.
+  AgentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: agents.app.handler
+      Description: Runtime de agentes (RAG híbrido, tools, costo por equipo/agente)
+      Timeout: 60  # API Gateway corta igual a los 29 s; max_steps acota las vueltas
+      Policies:
+        - DynamoDBWritePolicy:
+            TableName: !Ref UsageTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref PromptsTable
+        - Statement:
+            - Sid: InvokeBedrockModels
+              Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource:
+                - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/us.anthropic.*
+                - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/us.amazon.nova-*
+                - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.*
+                - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/amazon.nova-*
+                - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.titan-embed-text-v2:0
+            - Sid: QueryKnowledge
+              Effect: Allow
+              Action:
+                - s3vectors:QueryVectors
+                - s3vectors:GetVectors  # necesario para devolver metadata en la consulta
+              Resource: !Sub "${KnowledgeVectorBucket.VectorBucketArn}/index/*"
+      Events:
+        Invoke:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PlatformApi
+            Path: /v1/agents/{agent_id}/invoke
+            Method: post
+            Auth:
+              Authorizer: CognitoAuthorizer
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+
+  # ---------- Conocimiento (RAG): S3 Vectors, sin mínimo mensual (ADR-012) ----------
+  KnowledgeVectorBucket:
+    Type: AWS::S3Vectors::VectorBucket
+    Properties:
+      VectorBucketName: !Sub genai-platform-${Env}-knowledge
+
+  # Un índice por agente. Dimensión y métrica tienen que coincidir con el embedder
+  # (Titan Text Embeddings V2, 1024, normalizado → coseno). Cambiarlas recrea el índice.
+  SoporteFintechIndex:
+    Type: AWS::S3Vectors::Index
+    Metadata:
+      cfn-lint:
+        config:
+          # cfn-lint trae un esquema anterior a la búsqueda híbrida (nov-2026); el esquema
+          # real de CloudFormation sí acepta TextSearchConfigurations.
+          ignore_checks: [E3002]
+    Properties:
+      VectorBucketArn: !GetAtt KnowledgeVectorBucket.VectorBucketArn
+      IndexName: soporte-fintech
+      DataType: float32
+      Dimension: 1024
+      DistanceMetric: cosine
+      MetadataConfiguration:
+        # El texto y el título se devuelven pero no se filtran (sin límite de 2 KB).
+        NonFilterableMetadataKeys: [text, title]
+        # Búsqueda por palabras (BM25) sobre el texto, con analizador en español.
+        TextSearchConfigurations:
+          - MetadataKey: text
+            Language: es
+
   # ---------- Datos (DynamoDB on-demand: sin costo en reposo) ----------
   PromptsTable:
     Type: AWS::DynamoDB::Table
@@ -295,6 +367,9 @@ Outputs:
     Value: !Sub https://${PlatformApi}.execute-api.${AWS::Region}.amazonaws.com/${Env}
   PromptsTableName:
     Value: !Ref PromptsTable
+  VectorBucketName:
+    Description: Bucket de S3 Vectors con la base de conocimiento de los agentes
+    Value: !Sub genai-platform-${Env}-knowledge
   UsageTableName:
     Value: !Ref UsageTable
   ApprovalsTableName:

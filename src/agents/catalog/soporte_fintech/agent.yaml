@@ -1,0 +1,18 @@
+# Agente de soporte de "Banco Demo" (banco ficticio). Ver docs/ARQUITECTURA.md §3.
+id: soporte_fintech
+description: >
+  Asiste al equipo de soporte con consultas sobre tarjetas, reclamos, comisiones, canales y
+  seguridad de Banco Demo, citando las políticas internas. Consulta saldos (solo lectura).
+team: soporte                    # solo el equipo soporte puede invocarlo; es dueño del prompt
+prompt: soporte_fintech@prod     # registro de prompts: lo publica scripts/publish_prompt.sh
+prompt_variables:
+  banco: Banco Demo
+policy: economy                  # Haiku 4.5 → Nova Micro de respaldo
+max_steps: 4
+retrieval:
+  index: soporte-fintech         # índice de S3 Vectors (template.yaml)
+  top_k: 5
+  hybrid: true
+tools:
+  - consultar_saldo
+  # bloquear_tarjeta y abrir_reclamo son sensibles: se habilitan junto con la aprobación humana.

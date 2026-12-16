@@ -51,10 +51,10 @@ Tener, en 2 semanas, un repo público que demuestre una **plataforma GenAI gober
 ### Fase 2 — Agente de ejemplo + evals (semana 2)
 
 **4. Template de agente + agente "soporte fintech"**
-- [ ] Carpeta `agents/_template/` con: `agent.yaml` (modelo, prompt, tools, guardrail, umbrales de eval), prompt base, tools y dataset de evals vacío. Script `scripts/new_agent.py` que crea un agente desde el template.
-- [ ] Agente `soporte_fintech` creado desde el template: responde en español sobre políticas de "Banco Demo" (ficticio): tarjetas, reclamos, costos, horarios.
-- [ ] RAG: ingesta de políticas (markdown) → chunking → Titan Text Embeddings V2 → S3 Vectors. Respuestas con cita de la fuente.
-- [ ] Tools mock: `consultar_saldo(cliente_id)` (lectura, sin aprobación) y `abrir_reclamo(cliente_id, motivo)` / `bloquear_tarjeta(...)` (**sensibles: requieren aprobación humana**).
+- [x] Plantilla `src/agents/catalog/_template/` con `agent.yaml` (modelo, prompt, tools, conocimiento) y prompt base; `scripts/new_agent.py` crea un agente desde la plantilla. (Guardrail y umbrales de eval se suman en sus etapas.)
+- [x] Agente `soporte_fintech` creado desde el template: responde en español sobre políticas de "Banco Demo" (ficticio): tarjetas, reclamos, costos, horarios.
+- [x] RAG: ingesta de políticas (markdown) → chunking → Titan Text Embeddings V2 → S3 Vectors (búsqueda híbrida vectores + BM25). Respuestas con cita de la fuente.
+- [x] Tools mock: `consultar_saldo(cliente_id)` (lectura, sin aprobación) y `abrir_reclamo(cliente_id, motivo)` / `bloquear_tarjeta(...)` (**sensibles: requieren aprobación humana**).
 
 **5. Guardrails + human-in-the-loop**
 - [ ] Bedrock Guardrail: filtro de información sensible (enmascarar DNI, CBU, tarjeta, email, teléfono), temas denegados (asesoramiento de inversión), filtros de contenido y *contextual grounding check*.

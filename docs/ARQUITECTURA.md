@@ -65,11 +65,12 @@ flowchart LR
 - El gateway resuelve `prompt: "id@prod"` + `variables` al ejecutar (render en una sola pasada) y registra qué `prompt_id@version` usó → trazabilidad entre calidad, costo y versión de prompt.
 - API: `POST /v1/prompts/{id}/versions`, `GET /v1/prompts/{id}`, `GET /v1/prompts/{id}/versions/{n}`, `PUT /v1/prompts/{id}/aliases/{alias}`, `POST /v1/prompts/{id}/aliases/{alias}/rollback`.
 
-### 3. Agent runtime (`src/agents`)
-- Loop propio de tool use sobre el gateway (sin framework), configurado por `agent.yaml`.
-- Template en `agents/_template/`; cada agente = config + prompt + tools + dataset de evals.
-- **RAG**: top-k de S3 Vectors con filtros por metadata (categoría de política); los fragmentos van como contexto con su fuente para poder citar.
-- **Tools**: cada tool declara `sensitive: true|false`. Las sensibles no se ejecutan: generan una aprobación pendiente.
+### 3. Agent runtime (`src/agents`) — ADR-012
+- **Un agente es configuración**: `src/agents/catalog/<id>/agent.yaml` (equipo dueño, prompt del registro, política de modelo, índice de conocimiento, tools habilitadas) + `prompt.md` (se publica en el registro con `scripts/publish_prompt.sh`). Plantilla en `catalog/_template/` (`scripts/new_agent.py`).
+- `POST /v1/agents/{id}/invoke`: solo el equipo dueño. Resuelve el prompt (`id@prod`), recupera contexto, corre el loop y devuelve respuesta, **fuentes citadas**, tools usadas, versión de prompt, modelos, tokens y costo.
+- **RAG híbrido**: `knowledge/<id>/*.md` → un fragmento por sección → Titan Embeddings V2 → **S3 Vectors** (`scripts/ingest.py`). En cada pedido: vectores + BM25 en español, fusionados con RRF; top-k con filtro opcional por categoría. Los fragmentos van numerados y el modelo cita `[n]`.
+- **Loop de tool use propio** (sin framework) sobre el router del gateway: fallback de modelos y registro de costo por vuelta; tope `max_steps`.
+- **Tools** (`src/agents/tools.py`, mock con datos sintéticos): `consultar_saldo` (lectura) y `bloquear_tarjeta` / `abrir_reclamo` (**sensibles**: nunca se ejecutan por pedido del modelo; quedan pendientes de aprobación humana).
 
 ### 4. Guardrails + HITL
 - **Bedrock Guardrail** asociado a cada llamada del gateway (input y output): PII (enmascarar), temas denegados, filtros de contenido, grounding.
@@ -90,15 +91,12 @@ genai-platform/
 ├── src/
 │   ├── gateway/             # handler, políticas, fallback, pricing
 │   ├── prompts/             # registro de prompts
-│   ├── agents/              # runtime de agentes + tools
+│   ├── agents/              # runtime de agentes, RAG, tools y catalog/ (agent.yaml + prompt.md)
 │   ├── approvals/           # human-in-the-loop
 │   └── shared/              # logging, config, clientes AWS
-├── agents/
-│   ├── _template/           # agent.yaml, prompt.md, tools.py, evals.jsonl
-│   └── soporte_fintech/
 ├── knowledge/soporte_fintech/   # políticas ficticias de "Banco Demo" (markdown)
 ├── evals/                   # runner, graders, rúbricas
-├── scripts/                 # new_agent.py, ingest.py, seed_prompts.py
+├── scripts/                 # new_agent.py, ingest.py, publish_prompt.sh, login/chat/api
 ├── tests/                   # pytest (sin AWS, con stubs)
 ├── .github/workflows/       # ci.yml, evals.yml, deploy.yml
 └── docs/

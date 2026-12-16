@@ -52,4 +52,8 @@ scripts/crear_usuario.sh <usuario> <equipo>   # alta de usuario en Cognito (pide
 scripts/login.sh <usuario>   # login: guarda el access token en ~/.genai-platform/ y muestra sus claims
 scripts/chat.sh "mensaje" [economy|standard|premium]   # probar el gateway desplegado con el token (cuesta centavos)
 scripts/api.sh GET /v1/prompts/<id>   # cualquier ruta de la API con el token (ej.: publicar/promover prompts)
+AWS_PROFILE=genai-personal uv run python scripts/ingest.py soporte_fintech   # cargar/actualizar el conocimiento en S3 Vectors (--dry-run: sin AWS)
+scripts/publish_prompt.sh soporte_fintech prod   # publicar prompt.md del agente en el registro y promover el alias
+scripts/api.sh POST /v1/agents/soporte_fintech/invoke '{"messages":[{"role":"user","content":"..."}]}'   # invocar el agente
+uv run python scripts/new_agent.py <agent_id> <equipo>   # agente nuevo desde la plantilla
 ```
