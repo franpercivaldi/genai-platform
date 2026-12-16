@@ -92,3 +92,15 @@ def test_prompt_not_promoted_is_503(setup):
     status, body = api("soporte_fintech")
     assert status == 503
     assert "Prompt del agente" in body["error"]
+
+
+def test_retriever_factory_is_cached_per_index():
+    """La factory real (no un reemplazo): en el primer deploy falló porque usaba
+    functools.cache con un modelo de pydantic, que no es hasheable."""
+    from agents.config import RetrievalConfig
+
+    a = agents_app._retriever(RetrievalConfig(index="soporte-fintech", categories=["tarjetas"]))
+    b = agents_app._retriever(RetrievalConfig(index="soporte-fintech", top_k=3))
+    c = agents_app._retriever(RetrievalConfig(index="soporte-fintech", hybrid=False))
+    assert a is b
+    assert a is not c

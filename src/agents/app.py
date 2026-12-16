@@ -8,7 +8,6 @@ del agente puede invocarlo.
 from __future__ import annotations
 
 import time
-from functools import cache
 from typing import Literal
 
 from aws_lambda_powertools import Logger, Tracer
@@ -29,11 +28,20 @@ tracer = Tracer()
 app = APIGatewayRestResolver()
 
 _runtime: AgentRuntime | None = None
+_retrievers: dict[tuple[str, bool], Retriever] = {}
 
 
-@cache
 def _retriever(retrieval: RetrievalConfig) -> Retriever:
-    return Retriever(VectorIndex(retrieval.index), Embedder(), hybrid=retrieval.hybrid)
+    """Un Retriever por índice, reutilizado entre pedidos del mismo contenedor.
+
+    (No sirve `functools.cache` acá: la config es un modelo de pydantic, que no es hasheable.)
+    """
+    key = (retrieval.index, retrieval.hybrid)
+    if key not in _retrievers:
+        _retrievers[key] = Retriever(
+            VectorIndex(retrieval.index), Embedder(), hybrid=retrieval.hybrid
+        )
+    return _retrievers[key]
 
 
 def get_runtime() -> AgentRuntime:

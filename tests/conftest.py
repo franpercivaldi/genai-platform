@@ -14,6 +14,7 @@ os.environ.setdefault("POWERTOOLS_TRACE_DISABLED", "true")
 os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "GenAIPlatformTest")
 os.environ.setdefault("USAGE_TABLE", "usage-test")
 os.environ.setdefault("PROMPTS_TABLE", "prompts-test")
+os.environ.setdefault("VECTOR_BUCKET", "vectors-test")
 
 
 @dataclass
